@@ -50,8 +50,10 @@ jobs:
         with:
           ref: ${{ env.TESTED_SHA }}
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 0
 
+      - name: Scan source for secrets with Gitleaks
+        uses: ./.github/actions/gitleaks
       - name: Require successful matching CI before publication
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
