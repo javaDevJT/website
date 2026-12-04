@@ -71,7 +71,8 @@ RUN apk --root-tmpfs=no upgrade --no-cache && \
     apk --root-tmpfs=no add --no-cache /tmp/zlib.apk /tmp/dash.apk && rm /tmp/zlib.apk /tmp/dash.apk && \
     apk list --installed zlib | grep -Eq '^zlib-1[.]4-r0[[:space:]]' && \
     test -L /usr/lib/libz.so.1 && test -e /usr/lib/libz.so.1 && \
-    apk --root-tmpfs=no add --no-cache ca-certificates libstdc++ fontconfig font-dejavu && \
+    apk --root-tmpfs=no add --no-cache ca-certificates libstdc++ fontconfig font-dejavu \
+      'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' && \
     addgroup -g 1001 -S spring && \
     adduser -u 1001 -S spring -G spring && \
     apk --root-tmpfs=no del --no-cache busybox busybox-binsh ssl_client
