@@ -157,8 +157,11 @@ RUN --network=none --mount=type=bind,from=node-toolchain,source=/bin/busybox,tar
 # CI always reruns this stage against fresh vulnerability data.
 FROM aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 AS security-scan
 # Keep both Trivy databases and their download scratch space off the build layer.
+# Trivy keeps two copies of the compressed Java index while extracting it.
+# Both databases and the two archives need about 5.2 GiB before growth.
 RUN --mount=type=bind,from=smoke-test,source=/,target=/scan-root \
-    --mount=type=tmpfs,target=/trivy-scratch,size=5368709120 \
+    --mount=type=tmpfs,target=/trivy-scratch,size=7516192768 \
+    df -k /trivy-scratch && \
     mkdir /trivy-scratch/tmp && \
     TMPDIR=/trivy-scratch/tmp trivy --cache-dir /trivy-scratch/cache rootfs \
       --scanners vuln --exit-code 1 --timeout 10m /scan-root && touch /scan-passed
