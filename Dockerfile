@@ -21,7 +21,7 @@ RUN REPODEST=/packages abuild -d && \
     cd /build/dash && REPODEST=/packages abuild -d && \
     cp /packages/*/*/dash-*.apk /out/dash.apk
 
-FROM eclipse-temurin:25.0.4.1_1-jdk-alpine-3.24@sha256:1e20ead9eec7234db293f1913438090d533ed47c0b9e12dc8c7627a802a44ed6 AS backend-build
+FROM eclipse-temurin:25.0.5.1_2-jdk-alpine-3.24@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78 AS backend-build
 RUN apk add --no-cache libstdc++ libatomic
 COPY --from=node-toolchain /usr/local/ /usr/local/
 WORKDIR /app

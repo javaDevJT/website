@@ -28,4 +28,6 @@ For full CI on a pull request branch, dispatch `ci.yml` on that branch and verif
 The website build check on `93911cf` exhausted the 16 GiB worker allocation while Trivy unpacked its vulnerability database. The vulnerability and Java databases measured about 1.8 GiB and 1.5 GiB unpacked. CI and deployment now reserve 24 GiB for the full image build and scans. The Dockerfile mounts the exact runtime filesystem read-only for the scan and puts the freshly downloaded databases in temporary storage that is removed before the scan layer is saved. The release still depends on a successful Trivy scan and the separate High/Critical vulnerability gate.
 
 When the runner label changes in a pull request, dispatch `ci.yml` on the candidate branch to validate the new allocation. GitHub evaluates the `pull_request_target` workflow from the base branch.
+
+The 24 GiB validation run completed the image build and Trivy scan. Grype then reported six High-severity OpenJDK findings in Temurin 25.0.4.1. The Dockerfile pins the Docker Official Image for the fixed Temurin 25.0.5.1 release. [Scan report](https://github.com/javaDevJT/website/actions/runs/47563252314/artifacts/15951945511) · [Temurin release](https://github.com/adoptium/temurin25-binaries/releases/tag/jdk-25.0.5.1%2B2)
 - Publication or remaining blocker: recorded after the repaired-source deploy validation.
