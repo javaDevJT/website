@@ -41,10 +41,11 @@ Vite serves the development UI on port 3000. `npm run build` runs TypeScript che
 - The H2 database is ephemeral by default. Resource-backed articles and portfolio entries are checked-in files, independent of that database.
 - `/actuator/health` reports application health. The terminal's server-information commands are deliberately public display features.
 - Backend OpenWoof telemetry is opt-in and uses the native Spring OpenTelemetry providers, a Logback bridge, and real content/database operation timers. See the [telemetry record](docs/openwoof-telemetry-2026-10-20.md) for configuration, privacy decisions, the deployed acceptance boundary, local release-candidate evidence, and the packaged source identity contract.
+- The terminal's `runner` command displays rolling job metrics through the [runner stats stream](docs/runner-job-metrics.md).
 
 ## CI and containers
 
-[CI](.github/workflows/ci.yml) and [deployment configuration](.github/workflows/deploy.yml) contain the automated build and image-publication rules. See the [maintenance audit](docs/maintenance-audit-2026-09-28.md) for the private-runner contract, validation evidence, and activation boundaries, and the [daily deploy gate repair](docs/daily-deploy-gate-repair-2026-10-08.md) for transient API retry and manual validation behavior.
+[CI](.github/workflows/ci.yml) and [deployment configuration](.github/workflows/deploy.yml) contain the automated build and image-publication rules. The [maintenance audit](docs/maintenance-audit-2026-09-28.md) covers the private-runner contract, validation evidence, and activation boundaries. The [daily deploy gate repair](docs/daily-deploy-gate-repair-2026-10-08.md) covers API retries, manual validation, and the required Renovate check policy.
 
 The [Dockerfile](Dockerfile) tests and builds with Java 25 and Node 26, then uses `jdeps` and `jlink` to create the Java runtime. The final Alpine image contains the application and linked runtime, runs as UID/GID 1001, and excludes Maven, Node, Java compiler tools, and source resources outside the JAR. CI boots that image, exercises PDF/content/UI routes, and scans its filesystem with Trivy before image publication. Any reported OS or Java-library vulnerability fails the scan; the scan uses current advisory data rather than guaranteeing future vulnerability absence.
 

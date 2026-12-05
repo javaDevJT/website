@@ -21,7 +21,7 @@ RUN REPODEST=/packages abuild -d && \
     cd /build/dash && REPODEST=/packages abuild -d && \
     cp /packages/*/*/dash-*.apk /out/dash.apk
 
-FROM eclipse-temurin:25.0.4.1_1-jdk-alpine-3.24@sha256:1e20ead9eec7234db293f1913438090d533ed47c0b9e12dc8c7627a802a44ed6 AS backend-build
+FROM eclipse-temurin:25.0.5.1_2-jdk-alpine-3.24@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78 AS backend-build
 RUN apk add --no-cache libstdc++ libatomic
 COPY --from=node-toolchain /usr/local/ /usr/local/
 WORKDIR /app
@@ -155,8 +155,13 @@ RUN --network=none --mount=type=bind,from=node-toolchain,source=/bin/busybox,tar
 # Scan the runtime filesystem, including OS packages and nested Java libraries.
 # CI always reruns this stage against fresh vulnerability data.
 FROM aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 AS security-scan
-COPY --from=smoke-test / /scan-root/
-RUN trivy rootfs --scanners vuln --exit-code 1 --timeout 10m /scan-root && touch /scan-passed
+RUN --mount=type=bind,from=smoke-test,source=/,target=/scan-root \
+    set -eu; \
+    scan_cache="$(mktemp -d)"; \
+    trap 'rm -rf "$scan_cache"' EXIT; \
+    TMPDIR="$scan_cache" trivy --cache-dir "$scan_cache" rootfs \
+      --scanners vuln --exit-code 1 --timeout 10m /scan-root; \
+    touch /scan-passed
 
 # Default builds publish only the application and linked runtime.
 FROM runtime-base AS runtime

@@ -95,8 +95,8 @@ class ContentServiceTest {
                 .orElseThrow();
 
         assertEquals("2025", routeList.getYear());
-        assertTrue(routeList.getTechnologies().contains("Tesseract 5.5.1"));
-        assertTrue(routeList.getExcerpt().startsWith("RouteListToTesla is a Spring Boot service"));
+        assertTrue(routeList.getTechnologies().contains("Tesseract"));
+        assertTrue(routeList.getExcerpt().startsWith("RouteListToTesla turns ordered route-sheet screenshots"));
         assertTrue(service.filterPortfolioByTech("Tesseract").stream()
                 .anyMatch(project -> project.getFilename().equals("RouteListToTesla.md")));
 

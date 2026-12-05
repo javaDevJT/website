@@ -164,8 +164,11 @@ class OpenWoofExportPipelineTest {
                     WebsiteOperations.ContentCollection.class, Object.class, Exception.class);
             originalError.setAccessible(true);
             Span request = sdk.getTracer("website.fixture").spanBuilder("fixture.content.request").startSpan();
+            int portfolioCount;
             try (var ignored = request.makeCurrent()) {
-                assertEquals(9, content.getPortfolioList().size());
+                var portfolio = content.getPortfolioList();
+                assertTrue(portfolio.stream().anyMatch(project -> project.getFilename().equals("RouteListToTesla.md")));
+                portfolioCount = portfolio.size();
                 originalError.invoke(null, WebsiteOperations.ContentCollection.BLOG, "fixture.md",
                         new IOException("invalid metadata for person@example.test Authorization=Bearer " + KEY));
             } finally {
@@ -262,13 +265,13 @@ class OpenWoofExportPipelineTest {
             assertTrue(headers.stream().allMatch(value -> value.equals(List.of("Bearer " + KEY))));
             assertTrue(contentTypes.stream().allMatch(value -> value.startsWith("application/x-protobuf")));
             // Flushing the batches leaves the same providers available for ongoing export.
-            assertEquals(9, content.getPortfolioList().size());
+            assertEquals(portfolioCount, content.getPortfolioList().size());
             assertTrue(context.getBean(SdkTracerProvider.class).forceFlush().join(10, TimeUnit.SECONDS).isSuccess());
 
             // A controlled receiver failure must leave actual application work
             // and its original logger usable. This never targets production.
             receiverStatus.set(500);
-            assertEquals(9, content.getPortfolioList().size());
+            assertEquals(portfolioCount, content.getPortfolioList().size());
             originalError.invoke(null, WebsiteOperations.ContentCollection.BLOG, "fixture.md",
                     new IOException("isolated receiver failure coverage"));
             context.getBean(SdkTracerProvider.class).forceFlush().join(10, TimeUnit.SECONDS);
