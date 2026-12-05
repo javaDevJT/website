@@ -16,4 +16,10 @@ The CI workflow runs the helper's Node tests using its already pinned `actions/g
 
 - Local focused test command: `node --test .github/scripts/wait-for-daily-ci.test.cjs` — 11 tests passed after adding manual-event identity coverage.
 - Workflow checks and a fresh Actions run at the repaired source: recorded after remote validation.
+
+## Required pull request check policy (2026-12-05)
+
+GitHub's default public-repository policy prevented `pull_request_target` from starting the `Renovate dependency CI` check required by `main`. The repository policy `Trusted actors for Renovate verification` (ID `24323`) applies to `.github/workflows/renovate-ci.yml`. It allows `push` and `pull_request_target` for `javaDevJT`, Renovate, Dependabot, and Quarterback CI. The workflow's existing repository and branch conditions still govern each job. [GitHub Actions event policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)
+
+For full CI on a pull request branch, dispatch `ci.yml` on that branch and verify that the run's head SHA matches the pull request. Main-branch image publication retains its existing CI and scan gates.
 - Publication or remaining blocker: recorded after the repaired-source deploy validation.
