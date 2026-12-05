@@ -20,7 +20,75 @@ interface CommandOutput {
   command: string;
   output: string;
   type?: 'success' | 'error' | 'info';
+  runner?: boolean;
 }
+
+interface RunnerStatsSnapshot {
+  reportedAt: string;
+  windowHours: 24;
+  jobsCompleted: number;
+  jobsSucceeded: number;
+  jobsFailed: number;
+  jobSeconds: number;
+  meanQueueSeconds: number | null;
+  p95QueueSeconds: number | null;
+}
+
+type RunnerStreamConnection = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'unavailable';
+
+const isNonnegativeInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
+const parseRunnerSnapshot = (data: string): RunnerStatsSnapshot | null => {
+  try {
+    const value: unknown = JSON.parse(data);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+
+    const candidate = value as Record<string, unknown>;
+    const reportedAt = candidate.reportedAt;
+    if (
+      typeof reportedAt !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(reportedAt) ||
+      !Number.isFinite(Date.parse(reportedAt)) ||
+      candidate.windowHours !== 24 ||
+      !isNonnegativeInteger(candidate.jobsCompleted) ||
+      !isNonnegativeInteger(candidate.jobsSucceeded) ||
+      !isNonnegativeInteger(candidate.jobsFailed) ||
+      !isNonnegativeInteger(candidate.jobSeconds) ||
+      !(candidate.meanQueueSeconds === null || isNonnegativeInteger(candidate.meanQueueSeconds)) ||
+      !(candidate.p95QueueSeconds === null || isNonnegativeInteger(candidate.p95QueueSeconds))
+    ) {
+      return null;
+    }
+
+    return {
+      reportedAt,
+      windowHours: 24,
+      jobsCompleted: candidate.jobsCompleted,
+      jobsSucceeded: candidate.jobsSucceeded,
+      jobsFailed: candidate.jobsFailed,
+      jobSeconds: candidate.jobSeconds,
+      meanQueueSeconds: candidate.meanQueueSeconds,
+      p95QueueSeconds: candidate.p95QueueSeconds
+    };
+  } catch {
+    return null;
+  }
+};
+
+const formatRunnerDuration = (seconds: number | null): string => {
+  if (seconds === null) return 'No data';
+
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainingSeconds = seconds % 60;
+  const parts = [
+    hours > 0 ? `${hours}h` : '',
+    minutes > 0 ? `${minutes}m` : '',
+    remainingSeconds > 0 || (hours === 0 && minutes === 0) ? `${remainingSeconds}s` : ''
+  ].filter(Boolean);
+  return parts.join(' ');
+};
 
 interface CustomTerminalEnhancedProps {
   onToggleScanLines?: () => void;
@@ -50,6 +118,9 @@ const CustomTerminalEnhanced: React.FC<CustomTerminalEnhancedProps> = ({
   const [secretsUnlocked, setSecretsUnlocked] = useState<string[]>([]);
   const [resumeDownloadUrl, setResumeDownloadUrl] = useState('/api/content/resume/download');
   const [resumeTextCache, setResumeTextCache] = useState<string | null>(null);
+  const [runnerSnapshot, setRunnerSnapshot] = useState<RunnerStatsSnapshot | null>(null);
+  const [runnerConnection, setRunnerConnection] = useState<RunnerStreamConnection>('idle');
+  const [runnerNow, setRunnerNow] = useState(Date.now());
   const inputRef = useRef<HTMLInputElement>(null);
   const terminalRef = useRef<HTMLDivElement>(null);
   const { currentTheme, changeTheme, getTheme, listThemes } = useTheme();
@@ -127,6 +198,7 @@ INFORMATION:
   neofetch    - System info with ASCII art
   history     - Show command history
   man <cmd>   - Manual for command
+  runner      - Show live 24-hour job runner metrics
 
 COMMUNICATION:
   contact     - Show contact information
@@ -160,6 +232,8 @@ AUTOMOTIVE:
 TYPE 'secrets' TO SEE DISCOVERED EASTER EGGS`,
 
     whoami: () => clientInfo ? `${clientInfo.username}@${hostname} (${clientInfo.ipAddress})` : 'visitor@javadevjt.tech',
+
+    runner: () => '',
     
     pwd: () => currentPath,
     
@@ -496,6 +570,7 @@ Try some commands you might not expect to work. 😉`;
 
       const manPages: Record<string, string> = {
         help: 'HELP(1)\n\nNAME\n    help - display available commands\n\nSYNOPSIS\n    help\n\nDESCRIPTION\n    Displays a list of all available terminal commands.',
+        runner: 'RUNNER(1)\n\nNAME\n    runner - show live job runner metrics\n\nSYNOPSIS\n    runner\n\nDESCRIPTION\n    Displays read-only 24-hour job counts, total job time, and queue time metrics while connected to the live stats stream.',
         ls: 'LS(1)\n\nNAME\n    ls - list directory contents\n\nSYNOPSIS\n    ls\n\nDESCRIPTION\n    Lists files and directories in the current directory.',
         cd: 'CD(1)\n\nNAME\n    cd - change directory\n\nSYNOPSIS\n    cd <directory>\n\nDESCRIPTION\n    Changes the current directory to the specified path.',
         cat: 'CAT(1)\n\nNAME\n    cat - concatenate and display file contents\n\nSYNOPSIS\n    cat <filename>\n\nDESCRIPTION\n    Displays the contents of the specified file.',
@@ -854,6 +929,14 @@ Let's build something amazing.`;
       commands.clear();
       setCommand('');  // Clear the input field
       return;
+    } else if (commandKey === 'runner') {
+      setHistory(prev => [
+        ...prev.filter(item => !item.runner),
+        { command: trimmedCmd, output: '', type: 'info', runner: true }
+      ]);
+      setCommandHistory(prev => [...prev, trimmedCmd]);
+      setCommand('');
+      return;
     } else if (commands[commandKey as keyof typeof commands]) {
       const cmdFunc = commands[commandKey as keyof typeof commands];
       if (typeof cmdFunc === 'string') {
@@ -956,6 +1039,68 @@ Let's build something amazing.`;
       });
   }, []);
 
+  const hasRunnerOutput = history.some(item => item.runner);
+
+  useEffect(() => {
+    if (!hasRunnerOutput) {
+      setRunnerSnapshot(null);
+      setRunnerConnection('idle');
+      setRunnerNow(Date.now());
+      return;
+    }
+
+    setRunnerSnapshot(null);
+    setRunnerConnection('connecting');
+    setRunnerNow(Date.now());
+
+    if (typeof EventSource === 'undefined') {
+      setRunnerConnection('unavailable');
+      return;
+    }
+
+    let source: EventSource;
+    try {
+      source = new EventSource('/api/runner-stats/stream');
+    } catch {
+      setRunnerConnection('unavailable');
+      return;
+    }
+
+    const refreshClock = window.setInterval(() => setRunnerNow(Date.now()), 15_000);
+    const setUnavailable = () => setRunnerConnection('unavailable');
+
+    source.onopen = () => setRunnerConnection('open');
+    source.onerror = () => setRunnerConnection(source.readyState === EventSource.CLOSED ? 'unavailable' : 'reconnecting');
+    source.addEventListener('snapshot', (event: MessageEvent<string>) => {
+      const snapshot = parseRunnerSnapshot(event.data);
+      if (!snapshot) {
+        setUnavailable();
+        return;
+      }
+      setRunnerSnapshot(snapshot);
+      setRunnerConnection('open');
+      setRunnerNow(Date.now());
+    });
+    source.addEventListener('waiting', (event: MessageEvent<string>) => {
+      try {
+        const data: unknown = JSON.parse(event.data);
+        if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).length !== 0) {
+          setUnavailable();
+          return;
+        }
+        setRunnerSnapshot(null);
+        setRunnerConnection('open');
+      } catch {
+        setUnavailable();
+      }
+    });
+
+    return () => {
+      window.clearInterval(refreshClock);
+      source.close();
+    };
+  }, [hasRunnerOutput]);
+
   const loadDirectoryContents = (dirName: string) => {
     axios.get(`/api/content/directory/${dirName}`)
       .then(response => {
@@ -1028,6 +1173,27 @@ Let's build something amazing.`;
     }
   };
 
+  const runnerIsStale = runnerSnapshot !== null && runnerNow - Date.parse(runnerSnapshot.reportedAt) >= 3 * 60 * 1000;
+  const runnerStatusLabel = (() => {
+    if (!runnerSnapshot) {
+      if (runnerConnection === 'reconnecting') return 'Unavailable · reconnecting…';
+      if (runnerConnection === 'unavailable') return 'Unavailable';
+      if (runnerConnection === 'open') return 'Waiting for first snapshot';
+      return runnerConnection === 'idle' ? 'Waiting to connect' : 'Connecting…';
+    }
+    if (runnerIsStale) {
+      if (runnerConnection === 'reconnecting') return 'Stale · reconnecting…';
+      if (runnerConnection === 'unavailable') return 'Stale · unavailable';
+      return 'Stale';
+    }
+    if (runnerConnection === 'reconnecting') return 'Reconnecting…';
+    if (runnerConnection === 'unavailable') return 'Unavailable';
+    return runnerConnection === 'open' ? 'Live' : 'Connecting…';
+  })();
+  const runnerStatusColor = runnerIsStale || runnerConnection === 'unavailable'
+    ? theme.error
+    : theme.info;
+
   return (
     <div 
       role="application"
@@ -1073,7 +1239,7 @@ Let's build something amazing.`;
             ))}
           </nav>
           <p>Welcome to Joshua Terk's Terminal Portfolio</p>
-          <p>Type 'help' to see available commands.</p>
+          <p>Type 'help' for commands or 'runner' for live job metrics.</p>
         </div>
         <div
           className="terminal-desktop-header"
@@ -1178,7 +1344,7 @@ Let's build something amazing.`;
 
 Welcome to Joshua Terk's Terminal Portfolio
 
-Type 'help' to see available commands or try exploring on your own!
+Type 'help' for commands or 'runner' for live job metrics.
 Current location: ${currentPath}
 ${turboMode ? '⚡ TURBO MODE ENABLED ⚡' : ''}
 `}
@@ -1190,11 +1356,58 @@ ${turboMode ? '⚡ TURBO MODE ENABLED ⚡' : ''}
               {clientInfo?.username || 'visitor'}@{hostname}:{getDisplayPath(currentPath)}$ {item.command}
             </div>
             <div style={{ color: getOutputColor(item.type), marginBottom: '10px' }}>
-              <TypingText 
-                text={item.output} 
-                speed={typingSpeed}
-                enabled={item.output.length < 5000}
-              />
+              {item.runner ? (
+                <section
+                  role="region"
+                  aria-label="Live runner metrics for the last 24 hours"
+                  style={{
+                    borderLeft: `2px solid ${theme.info}`,
+                    padding: '8px 12px',
+                    margin: '4px 0 12px',
+                    background: 'rgba(127, 127, 127, 0.06)'
+                  }}
+                >
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: '12px', rowGap: '2px' }}>
+                    <strong>Runner metrics · last 24 hours</strong>
+                    <span role="status" aria-live="polite" aria-atomic="true" style={{ color: runnerStatusColor }}>
+                      {runnerStatusLabel}
+                    </span>
+                  </div>
+                  {runnerSnapshot && (
+                    <p style={{ color: theme.info, fontSize: '0.9em', margin: '2px 0 8px' }}>
+                      <time dateTime={runnerSnapshot.reportedAt}>
+                        Last reported {new Date(runnerSnapshot.reportedAt).toLocaleString()}
+                      </time>
+                    </p>
+                  )}
+                  <dl style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 10rem), 1fr))',
+                    gap: '6px 16px',
+                    margin: 0
+                  }}>
+                    {[
+                      { label: 'Completed jobs', value: runnerSnapshot ? new Intl.NumberFormat().format(runnerSnapshot.jobsCompleted) : '—' },
+                      { label: 'Job minutes', value: runnerSnapshot ? `${new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(runnerSnapshot.jobSeconds / 60)} min` : '—' },
+                      { label: 'Mean time to start', value: runnerSnapshot ? formatRunnerDuration(runnerSnapshot.meanQueueSeconds) : '—' },
+                      { label: 'P95 time to start', value: runnerSnapshot ? formatRunnerDuration(runnerSnapshot.p95QueueSeconds) : '—' },
+                      { label: 'Succeeded', value: runnerSnapshot ? new Intl.NumberFormat().format(runnerSnapshot.jobsSucceeded) : '—', color: theme.success },
+                      { label: 'Failed', value: runnerSnapshot ? new Intl.NumberFormat().format(runnerSnapshot.jobsFailed) : '—', color: theme.error }
+                    ].map(metric => (
+                      <div key={metric.label} style={{ minWidth: 0 }}>
+                        <dt style={{ color: theme.info, fontSize: '0.9em' }}>{metric.label}</dt>
+                        <dd style={{ color: metric.color || theme.text, margin: 0, fontWeight: 600 }}>{metric.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              ) : (
+                <TypingText
+                  text={item.output}
+                  speed={typingSpeed}
+                  enabled={item.output.length < 5000}
+                />
+              )}
             </div>
           </div>
         ))}

@@ -27,7 +27,7 @@ DTE Rates for Home Assistant is a custom integration that pulls the official DTE
 ## Architecture
 ```
 DTE Rate Card PDF (dteenergy.com)
-        ↓ (weekly refresh)
+        ↓ (daily refresh)
 PDF Parser → Plan/Period/Window/Component extraction
         ↓
 Home Assistant Config Flow (rate plan + net metering selection)
@@ -66,6 +66,6 @@ schedule_entity: sensor.dte_rate_schedule
 ## Status
 - **State:** Active, publicly available via HACS.
 - **Role:** Full design + implementation (PDF parsing pipeline, HA integration, config flow, Lovelace card).
-- **Next Up:** Support for additional DTE rate plans, multi-utility expansion.
+- **Latest release:** [v2.0.7](https://github.com/javaDevJT/DTE-Rates-for-Home-Assistant/releases/tag/v2.0.7), published May 31, 2026.
 
 [GitHub](https://github.com/javaDevJT/DTE-Rates-for-Home-Assistant)
