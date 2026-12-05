@@ -154,7 +154,7 @@ RUN --network=none --mount=type=bind,from=node-toolchain,source=/bin/busybox,tar
 
 # Scan the runtime filesystem, including OS packages and nested Java libraries.
 # CI always reruns this stage against fresh vulnerability data.
-FROM aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 AS security-scan
+FROM aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 AS security-scan
 RUN --mount=type=bind,from=smoke-test,source=/,target=/scan-root \
     set -eu; \
     scan_cache="$(mktemp -d)"; \
