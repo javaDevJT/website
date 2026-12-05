@@ -33,7 +33,7 @@ jobs:
     concurrency:
       group: website-production-deploy
       cancel-in-progress: false
-    runs-on: truenas-website-storage-16g
+    runs-on: truenas-website-storage-24g
     timeout-minutes: 40
     env:
       TESTED_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}

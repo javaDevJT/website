@@ -155,8 +155,13 @@ RUN --network=none --mount=type=bind,from=node-toolchain,source=/bin/busybox,tar
 # Scan the runtime filesystem, including OS packages and nested Java libraries.
 # CI always reruns this stage against fresh vulnerability data.
 FROM aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 AS security-scan
-COPY --from=smoke-test / /scan-root/
-RUN trivy rootfs --scanners vuln --exit-code 1 --timeout 10m /scan-root && touch /scan-passed
+RUN --mount=type=bind,from=smoke-test,source=/,target=/scan-root \
+    set -eu; \
+    scan_cache="$(mktemp -d)"; \
+    trap 'rm -rf "$scan_cache"' EXIT; \
+    TMPDIR="$scan_cache" trivy --cache-dir "$scan_cache" rootfs \
+      --scanners vuln --exit-code 1 --timeout 10m /scan-root; \
+    touch /scan-passed
 
 # Default builds publish only the application and linked runtime.
 FROM runtime-base AS runtime
