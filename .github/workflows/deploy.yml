@@ -53,7 +53,7 @@ jobs:
           fetch-depth: 0
 
       - name: Scan source for secrets with Gitleaks
-        uses: javaDevJT/actions-commons/actions/gitleaks@82345484cd00dd7ea47d89d3d770f57e4b0a68ac
+        uses: javaDevJT/actions-commons/actions/gitleaks@main
         with:
           source_path: .
           report_path: ${{ runner.temp }}/commons-gitleaks-${{ github.job }}.json
@@ -141,7 +141,7 @@ jobs:
           platforms: linux/amd64
       - name: Generate SBOM and enforce High/Critical vulnerability gate
         id: container_scan_1
-        uses: javaDevJT/actions-commons/actions/container-security@82345484cd00dd7ea47d89d3d770f57e4b0a68ac
+        uses: javaDevJT/actions-commons/actions/container-security@main
         with:
           phase: scan
           profile: anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2
