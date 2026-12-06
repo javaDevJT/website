@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
       - name: Scan source for secrets with Gitleaks
         if: steps.scope.outputs.deps == 'true' || steps.scope.outputs.setup == 'true'
-        uses: javaDevJT/actions-commons/actions/gitleaks@82345484cd00dd7ea47d89d3d770f57e4b0a68ac
+        uses: javaDevJT/actions-commons/actions/gitleaks@main
         with:
           source_path: .
           report_path: ${{ runner.temp }}/commons-gitleaks-${{ github.job }}.json
