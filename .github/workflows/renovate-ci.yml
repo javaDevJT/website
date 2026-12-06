@@ -43,7 +43,12 @@ jobs:
           persist-credentials: false
       - name: Scan source for secrets with Gitleaks
         if: steps.scope.outputs.deps == 'true' || steps.scope.outputs.setup == 'true'
-        uses: ./.github/actions/gitleaks
+        uses: javaDevJT/actions-commons/actions/gitleaks@82345484cd00dd7ea47d89d3d770f57e4b0a68ac
+        with:
+          source_path: .
+          report_path: ${{ runner.temp }}/commons-gitleaks-${{ github.job }}.json
+          policy_profile: website-snapshot
+          findings_gate: step
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: steps.scope.outputs.setup == 'true'
         with:
@@ -66,7 +71,7 @@ jobs:
 
       - name: Test backend and build frontend in Website's test stage
         if: steps.scope.outputs.deps == 'true'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: javaDevJT/actions-commons/actions/build-image@main
         env:
           DOCKER_BUILD_RECORD_UPLOAD: "false"
         with:
