@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Java and Node are build tools only; the published image contains a jlink runtime.
-FROM node:26.10.0-alpine@sha256:0b36e8c136b94cd4fcf02188228e76c31ad5872eef3fec8cbd2eee500cfd9e80 AS node-toolchain
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS node-toolchain
 
 FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS zlib-build
 RUN apk add --no-cache alpine-sdk ca-certificates dash=0.5.13.1-r2 && \
