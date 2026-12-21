@@ -3,7 +3,7 @@
 FROM node:26.10.0-alpine@sha256:0b36e8c136b94cd4fcf02188228e76c31ad5872eef3fec8cbd2eee500cfd9e80 AS node-toolchain
 
 FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS zlib-build
-RUN apk add --no-cache alpine-sdk ca-certificates dash=0.5.13.1-r2 && \
+RUN apk add --no-cache alpine-sdk ca-certificates dash=0.5.13.5-r0 && \
     adduser -D builder && addgroup builder abuild && \
     mkdir -p /build/zlib /build/dash /packages /out && chown -R builder:builder /build /packages /out
 COPY --chown=builder:builder docker/zlib/APKBUILD /build/zlib/APKBUILD
