@@ -10,9 +10,10 @@ COPY --chown=builder:builder docker/zlib/APKBUILD /build/zlib/APKBUILD
 COPY --chown=builder:builder docker/dash/APKBUILD /build/dash/APKBUILD
 USER builder
 WORKDIR /build/zlib
-RUN abuild-keygen -an
+ENV XDG_CONFIG_HOME=/home/builder/.config
+RUN abuild-keygen -an && +    install -m 0644 "$XDG_CONFIG_HOME"/abuild/*.rsa.pub /out/
 USER root
-RUN cp /home/builder/.abuild/*.rsa.pub /etc/apk/keys/
+RUN install -m 0644 /out/*.rsa.pub /etc/apk/keys/
 USER builder
 # The SDK already contains all build dependencies. Avoid abuild's setuid APK
 # installer in the rootless private BuildKit sandbox; keep package checks/tests.
@@ -65,7 +66,7 @@ RUN mkdir -p /opt/website-healthcheck && \
 FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS runtime-base
 COPY --from=zlib-build /out/zlib.apk /tmp/zlib.apk
 COPY --from=zlib-build /out/dash.apk /tmp/dash.apk
-COPY --from=zlib-build /home/builder/.abuild/*.rsa.pub /etc/apk/keys/
+COPY --from=zlib-build /out/*.rsa.pub /etc/apk/keys/
 # BuildKit stores snapshots on tmpfs; exported OCI layers preserve this APK DB.
 RUN apk --root-tmpfs=no upgrade --no-cache && \
     apk --root-tmpfs=no add --no-cache /tmp/zlib.apk /tmp/dash.apk && rm /tmp/zlib.apk /tmp/dash.apk && \
