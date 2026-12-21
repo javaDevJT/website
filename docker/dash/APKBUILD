@@ -2,7 +2,7 @@
 # Keep Alpine's signed, pinned shell binary; omit interactive-shell hooks whose
 # BusyBox dependency is unnecessary in this application container.
 pkgname=dash
-pkgver=0.5.13.1
+pkgver=0.5.13.5
 pkgrel=3
 pkgdesc="POSIX shell for containers without interactive shell registration"
 url="http://gondor.apana.org.au/~herbert/dash/"
@@ -13,7 +13,7 @@ provides="/bin/sh"
 options="!dbg"
 
 build() {
-	apk info --exists "dash=$pkgver-r2"
+	apk info --exists "dash=$pkgver-r0"
 }
 
 check() {
