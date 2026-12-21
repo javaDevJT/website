@@ -11,7 +11,7 @@ COPY --chown=builder:builder docker/dash/APKBUILD /build/dash/APKBUILD
 USER builder
 WORKDIR /build/zlib
 ENV XDG_CONFIG_HOME=/home/builder/.config
-RUN abuild-keygen -an && +    install -m 0644 "$XDG_CONFIG_HOME"/abuild/*.rsa.pub /out/
+RUN abuild-keygen -an && install -m 0644 "$XDG_CONFIG_HOME"/abuild/*.rsa.pub /out/
 USER root
 RUN install -m 0644 /out/*.rsa.pub /etc/apk/keys/
 USER builder
