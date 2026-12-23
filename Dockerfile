@@ -2,7 +2,7 @@
 # Java and Node are build tools only; the published image contains a jlink runtime.
 FROM node:26.10.0-alpine@sha256:0b36e8c136b94cd4fcf02188228e76c31ad5872eef3fec8cbd2eee500cfd9e80 AS node-toolchain
 
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS zlib-build
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS zlib-build
 RUN apk add --no-cache alpine-sdk ca-certificates dash=0.5.13.5-r0 && \
     adduser -D builder && addgroup builder abuild && \
     mkdir -p /build/zlib /build/dash /packages /out && chown -R builder:builder /build /packages /out
@@ -63,7 +63,7 @@ RUN mkdir -p /opt/website-healthcheck && \
       --strip-debug --no-header-files --no-man-pages --compress=zip-6 \
       --output /opt/java-runtime
 
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS runtime-base
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime-base
 COPY --from=zlib-build /out/zlib.apk /tmp/zlib.apk
 COPY --from=zlib-build /out/dash.apk /tmp/dash.apk
 COPY --from=zlib-build /out/*.rsa.pub /etc/apk/keys/
