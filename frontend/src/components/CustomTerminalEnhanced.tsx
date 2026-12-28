@@ -164,7 +164,7 @@ CONTENT:
   blog --search <term> - Search blog posts
   portfolio         - List portfolio projects
   portfolio --filter <tech> - Filter by technology
-  resume            - Display ASCII resume
+  resume            - Read the résumé in the terminal
   resume --download - Download PDF resume
 
 CUSTOMIZATION:
@@ -1124,8 +1124,9 @@ Let's build something amazing.`;
     }
     if (terminalRef.current) {
       terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
-      if (history[history.length - 1]?.runner) {
-        runnerRef.current?.scrollIntoView({ block: 'nearest' });
+      if (history[history.length - 1]?.runner && runnerRef.current) {
+        const tallerThanTerminal = runnerRef.current.offsetHeight > terminalRef.current.clientHeight;
+        runnerRef.current.scrollIntoView({ block: tallerThanTerminal ? 'start' : 'nearest' });
       }
     }
   }, [history]);
