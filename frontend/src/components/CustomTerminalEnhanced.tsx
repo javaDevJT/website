@@ -1,9 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import axios from 'axios';
 import TypingText from './TypingText';
+import ResumeView from './ResumeView';
 import { TypingSpeed } from '../hooks/useTypingEffect';
 import { useTheme } from '../hooks/useTheme';
 import * as asciiArt from '../utils/asciiArt';
+import { RunnerConsole } from './runner/RunnerConsole';
+import { parseRunnerSnapshot, runnerView, runnerViews, type RunnerStatsSnapshot, type RunnerView } from './runner/model';
 
 const CONTACT_EMAIL = 'joshterk@javadevjt.tech';
 const CONTACT_LINKEDIN = 'https://www.linkedin.com/in/joshuaterk/';
@@ -15,80 +18,30 @@ LinkedIn: ${CONTACT_LINKEDIN}`;
 const BANNER_WIDTH_CH = '╔════════════════════════════════════════════════════════════════════════════════════════════╗'.length;
 const ICON_ROW_WIDTH_CH = BANNER_WIDTH_CH - 2;
 const HOME_PATH = '/home/visitor';
+const RUNNER_USAGE = 'runner [--activity | --queue | --history | --records | --tour | --brief]';
+const RUNNER_MANUAL = `RUNNER(1)
+
+    ${RUNNER_USAGE}
+
+    --activity   Explore and replay hourly completions over the last 24 hours.
+    --queue      Choose a start-time target from 10 seconds to 2 hours.
+    --history    Explore 30 UTC days and compare today with the previous week.
+    --records    See daily records from fully observed days.
+    --tour       Follow a job through the self-hosted fleet.
+    --brief      Show a compact 24-hour summary.
+
+    Shift+Tab enters the console from the prompt. Use the arrow keys
+    on the tabs and Escape to return. Run clear to close the stream.
+    This read-only feed contains fleet aggregates only.`;
 
 interface CommandOutput {
   command: string;
   output: string;
   type?: 'success' | 'error' | 'info';
-  runner?: boolean;
-}
-
-interface RunnerStatsSnapshot {
-  reportedAt: string;
-  windowHours: 24;
-  jobsCompleted: number;
-  jobsSucceeded: number;
-  jobsFailed: number;
-  jobSeconds: number;
-  meanQueueSeconds: number | null;
-  p95QueueSeconds: number | null;
+  runner?: { view: RunnerView; id: number };
 }
 
 type RunnerStreamConnection = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'unavailable';
-
-const isNonnegativeInteger = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isInteger(value) && value >= 0;
-
-const parseRunnerSnapshot = (data: string): RunnerStatsSnapshot | null => {
-  try {
-    const value: unknown = JSON.parse(data);
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-
-    const candidate = value as Record<string, unknown>;
-    const reportedAt = candidate.reportedAt;
-    if (
-      typeof reportedAt !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(reportedAt) ||
-      !Number.isFinite(Date.parse(reportedAt)) ||
-      candidate.windowHours !== 24 ||
-      !isNonnegativeInteger(candidate.jobsCompleted) ||
-      !isNonnegativeInteger(candidate.jobsSucceeded) ||
-      !isNonnegativeInteger(candidate.jobsFailed) ||
-      !isNonnegativeInteger(candidate.jobSeconds) ||
-      !(candidate.meanQueueSeconds === null || isNonnegativeInteger(candidate.meanQueueSeconds)) ||
-      !(candidate.p95QueueSeconds === null || isNonnegativeInteger(candidate.p95QueueSeconds))
-    ) {
-      return null;
-    }
-
-    return {
-      reportedAt,
-      windowHours: 24,
-      jobsCompleted: candidate.jobsCompleted,
-      jobsSucceeded: candidate.jobsSucceeded,
-      jobsFailed: candidate.jobsFailed,
-      jobSeconds: candidate.jobSeconds,
-      meanQueueSeconds: candidate.meanQueueSeconds,
-      p95QueueSeconds: candidate.p95QueueSeconds
-    };
-  } catch {
-    return null;
-  }
-};
-
-const formatRunnerDuration = (seconds: number | null): string => {
-  if (seconds === null) return 'No data';
-
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const remainingSeconds = seconds % 60;
-  const parts = [
-    hours > 0 ? `${hours}h` : '',
-    minutes > 0 ? `${minutes}m` : '',
-    remainingSeconds > 0 || (hours === 0 && minutes === 0) ? `${remainingSeconds}s` : ''
-  ].filter(Boolean);
-  return parts.join(' ');
-};
 
 interface CustomTerminalEnhancedProps {
   onToggleScanLines?: () => void;
@@ -122,7 +75,10 @@ const CustomTerminalEnhanced: React.FC<CustomTerminalEnhancedProps> = ({
   const [runnerConnection, setRunnerConnection] = useState<RunnerStreamConnection>('idle');
   const [runnerNow, setRunnerNow] = useState(Date.now());
   const inputRef = useRef<HTMLInputElement>(null);
+  const runnerRef = useRef<HTMLDivElement>(null);
+  const runnerId = useRef(0);
   const terminalRef = useRef<HTMLDivElement>(null);
+  const resumeRef = useRef<HTMLDivElement>(null);
   const { currentTheme, changeTheme, getTheme, listThemes } = useTheme();
 
   // File system structure - will be loaded dynamically
@@ -198,7 +154,7 @@ INFORMATION:
   neofetch    - System info with ASCII art
   history     - Show command history
   man <cmd>   - Manual for command
-  runner      - Show live 24-hour job runner metrics
+  runner      - Live CI activity, queue, history, records and tour (man runner)
 
 COMMUNICATION:
   contact     - Show contact information
@@ -570,7 +526,7 @@ Try some commands you might not expect to work. 😉`;
 
       const manPages: Record<string, string> = {
         help: 'HELP(1)\n\nNAME\n    help - display available commands\n\nSYNOPSIS\n    help\n\nDESCRIPTION\n    Displays a list of all available terminal commands.',
-        runner: 'RUNNER(1)\n\nNAME\n    runner - show live job runner metrics\n\nSYNOPSIS\n    runner\n\nDESCRIPTION\n    Displays read-only 24-hour job counts, total job time, and queue time metrics while connected to the live stats stream.',
+        runner: RUNNER_MANUAL,
         ls: 'LS(1)\n\nNAME\n    ls - list directory contents\n\nSYNOPSIS\n    ls\n\nDESCRIPTION\n    Lists files and directories in the current directory.',
         cd: 'CD(1)\n\nNAME\n    cd - change directory\n\nSYNOPSIS\n    cd <directory>\n\nDESCRIPTION\n    Changes the current directory to the specified path.',
         cat: 'CAT(1)\n\nNAME\n    cat - concatenate and display file contents\n\nSYNOPSIS\n    cat <filename>\n\nDESCRIPTION\n    Displays the contents of the specified file.',
@@ -760,10 +716,7 @@ powers modern applications.`;
 
 Let's build something amazing.`;
       } else if (filename === 'resume.txt') {
-        if (resumeTextCache) {
-          return resumeTextCache;
-        }
-        return `Resume content is pulled directly from the official PDF. Type 'resume' to load it or 'resume --download' to grab the file.`;
+        return resumeCommand();
       } else {
         return `cat: ${filename}: No such file`;
       }
@@ -853,6 +806,9 @@ Let's build something amazing.`;
 
     const args = parts.slice(1);
     const currentArg = args[args.length - 1] || '';
+    if (currentCmd === 'runner') {
+      return runnerViews.map(view => '--' + view).filter(option => option.startsWith(currentArg));
+    }
     const currentDir = getCurrentDirectory();
 
     if (currentDir && currentDir.contents) {
@@ -930,13 +886,24 @@ Let's build something amazing.`;
       setCommand('');  // Clear the input field
       return;
     } else if (commandKey === 'runner') {
-      setHistory(prev => [
-        ...prev.filter(item => !item.runner),
-        { command: trimmedCmd, output: '', type: 'info', runner: true }
-      ]);
-      setCommandHistory(prev => [...prev, trimmedCmd]);
-      setCommand('');
-      return;
+      const options = args.filter(Boolean);
+      const view = runnerView(options);
+      if (view) {
+        const runner = { view, id: ++runnerId.current };
+        setHistory(prev => [
+          ...prev.filter(item => !item.runner),
+          { command: trimmedCmd, output: '', type: 'info', runner }
+        ]);
+        setCommandHistory(prev => [...prev, trimmedCmd]);
+        setCommand('');
+        return;
+      }
+      if (options.length === 1 && options[0] === '--help') {
+        output = RUNNER_MANUAL;
+      } else {
+        outputType = 'error';
+        output = 'Usage: ' + RUNNER_USAGE;
+      }
     } else if (commands[commandKey as keyof typeof commands]) {
       const cmdFunc = commands[commandKey as keyof typeof commands];
       if (typeof cmdFunc === 'string') {
@@ -976,6 +943,13 @@ Let's build something amazing.`;
       executeCommand(command);
       setSuggestions([]);
       setSuggestionIndex(-1);
+    } else if (e.key === 'Tab' && e.shiftKey) {
+      const tab = runnerRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        ?? runnerRef.current?.querySelector('button');
+      if (tab) {
+        e.preventDefault();
+        tab.focus();
+      }
     } else if (e.key === 'Tab') {
       e.preventDefault();
       const newSuggestions = getAutocompleteSuggestions(command);
@@ -1144,8 +1118,15 @@ Let's build something amazing.`;
   }, []);
 
   useEffect(() => {
+    if (resumeRef.current) {
+      resumeRef.current.scrollIntoView({ block: 'start' });
+      return;
+    }
     if (terminalRef.current) {
       terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
+      if (history[history.length - 1]?.runner) {
+        runnerRef.current?.scrollIntoView({ block: 'nearest' });
+      }
     }
   }, [history]);
 
@@ -1190,9 +1171,6 @@ Let's build something amazing.`;
     if (runnerConnection === 'unavailable') return 'Unavailable';
     return runnerConnection === 'open' ? 'Live' : 'Connecting…';
   })();
-  const runnerStatusColor = runnerIsStale || runnerConnection === 'unavailable'
-    ? theme.error
-    : theme.info;
 
   return (
     <div 
@@ -1351,56 +1329,25 @@ ${turboMode ? '⚡ TURBO MODE ENABLED ⚡' : ''}
           </pre>
         </div>
         {history.map((item, index) => (
-          <div key={index}>
+          <div key={index} ref={index === history.length - 1 && item.output === resumeTextCache ? resumeRef : undefined}>
             <div style={{ color: theme.prompt }}>
               {clientInfo?.username || 'visitor'}@{hostname}:{getDisplayPath(currentPath)}$ {item.command}
             </div>
             <div style={{ color: getOutputColor(item.type), marginBottom: '10px' }}>
               {item.runner ? (
-                <section
-                  role="region"
-                  aria-label="Live runner metrics for the last 24 hours"
-                  style={{
-                    borderLeft: `2px solid ${theme.info}`,
-                    padding: '8px 12px',
-                    margin: '4px 0 12px',
-                    background: 'rgba(127, 127, 127, 0.06)'
-                  }}
-                >
-                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: '12px', rowGap: '2px' }}>
-                    <strong>Runner metrics · last 24 hours</strong>
-                    <span role="status" aria-live="polite" aria-atomic="true" style={{ color: runnerStatusColor }}>
-                      {runnerStatusLabel}
-                    </span>
-                  </div>
-                  {runnerSnapshot && (
-                    <p style={{ color: theme.info, fontSize: '0.9em', margin: '2px 0 8px' }}>
-                      <time dateTime={runnerSnapshot.reportedAt}>
-                        Last reported {new Date(runnerSnapshot.reportedAt).toLocaleString()}
-                      </time>
-                    </p>
-                  )}
-                  <dl style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 10rem), 1fr))',
-                    gap: '6px 16px',
-                    margin: 0
-                  }}>
-                    {[
-                      { label: 'Completed jobs', value: runnerSnapshot ? new Intl.NumberFormat().format(runnerSnapshot.jobsCompleted) : '—' },
-                      { label: 'Job minutes', value: runnerSnapshot ? `${new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(runnerSnapshot.jobSeconds / 60)} min` : '—' },
-                      { label: 'Mean time to start', value: runnerSnapshot ? formatRunnerDuration(runnerSnapshot.meanQueueSeconds) : '—' },
-                      { label: 'P95 time to start', value: runnerSnapshot ? formatRunnerDuration(runnerSnapshot.p95QueueSeconds) : '—' },
-                      { label: 'Succeeded', value: runnerSnapshot ? new Intl.NumberFormat().format(runnerSnapshot.jobsSucceeded) : '—', color: theme.success },
-                      { label: 'Failed', value: runnerSnapshot ? new Intl.NumberFormat().format(runnerSnapshot.jobsFailed) : '—', color: theme.error }
-                    ].map(metric => (
-                      <div key={metric.label} style={{ minWidth: 0 }}>
-                        <dt style={{ color: theme.info, fontSize: '0.9em' }}>{metric.label}</dt>
-                        <dd style={{ color: metric.color || theme.text, margin: 0, fontWeight: 600 }}>{metric.value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </section>
+                <div ref={runnerRef} onKeyDown={event => {
+                  if (event.key === 'Escape') inputRef.current?.focus();
+                }}>
+                  <RunnerConsole
+                    key={item.runner.id}
+                    snapshot={runnerSnapshot}
+                    status={runnerStatusLabel}
+                    theme={theme}
+                    initialView={item.runner.view}
+                  />
+                </div>
+              ) : item.output === resumeTextCache ? (
+                <ResumeView text={item.output} accent={theme.prompt} downloadUrl={resumeDownloadUrl} />
               ) : (
                 <TypingText
                   text={item.output}
