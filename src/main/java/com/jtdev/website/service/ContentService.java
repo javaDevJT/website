@@ -17,9 +17,6 @@ import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -722,68 +719,7 @@ public class ContentService {
 
         byte[] pdfBytes = readResourceBytes(resource, ContentCollection.RESUME);
 
-        try (PDDocument document = Loader.loadPDF(pdfBytes)) {
-            PDFTextStripper stripper = new PDFTextStripper();
-            stripper.setLineSeparator("\n");
-            stripper.setSortByPosition(true);
-            String rawText = stripper.getText(document);
-            return formatResumeText(rawText);
-        }
-    }
-
-    private String formatResumeText(String rawText) {
-        if (rawText == null || rawText.isBlank()) {
-            return "Resume text unavailable. Run 'resume --download' to open the PDF.";
-        }
-
-        String normalized = rawText
-            .replace("\r\n", "\n")
-            .replace("\r", "\n")
-            .replaceAll("[ \t]+\n", "\n")
-            .replaceAll("\n{3,}", "\n\n")
-            .strip();
-
-        String[] paragraphs = normalized.split("\n\n");
-        StringBuilder builder = new StringBuilder();
-        builder.append("╔════════════════════════════════════════════════════════════════════════════════════════════╗\n");
-        for (String paragraph : paragraphs) {
-            for (String line : wrapParagraph(paragraph)) {
-                builder.append("║ ").append(padLine(line)).append(" ║\n");
-            }
-            builder.append("║ ").append(" ".repeat(90)).append(" ║\n");
-        }
-        builder.append("╚════════════════════════════════════════════════════════════════════════════════════════════╝");
-        return builder.toString().replaceAll("\n{2,}╚", "\n╚");
-    }
-
-    private List<String> wrapParagraph(String paragraph) {
-        List<String> lines = new ArrayList<>();
-        String[] rawLines = paragraph.split("\n");
-        for (String rawLine : rawLines) {
-            String line = rawLine.trim();
-            if (line.isEmpty()) {
-                lines.add("");
-                continue;
-            }
-
-            while (line.length() > 90) {
-                int breakIndex = line.lastIndexOf(' ', 90);
-                if (breakIndex <= 0) {
-                    breakIndex = 90;
-                }
-                lines.add(line.substring(0, breakIndex));
-                line = line.substring(breakIndex).trim();
-            }
-            lines.add(line);
-        }
-        return lines;
-    }
-
-    private String padLine(String line) {
-        if (line.length() >= 90) {
-            return line.substring(0, 90);
-        }
-        return line + " ".repeat(90 - line.length());
+        return ResumeText.extract(pdfBytes);
     }
 
     /**
