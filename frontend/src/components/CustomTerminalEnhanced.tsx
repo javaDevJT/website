@@ -7,6 +7,9 @@ import { useTheme } from '../hooks/useTheme';
 import * as asciiArt from '../utils/asciiArt';
 import { RunnerConsole } from './runner/RunnerConsole';
 import { parseRunnerSnapshot, runnerView, runnerViews, type RunnerStatsSnapshot, type RunnerView } from './runner/model';
+import SSHInvitation from './SSHInvitation';
+import SSHCopyButton from './SSHCopyButton';
+import { getSSHHelpEntry, getSSHManual, parseSSHAccessStatus, shouldSuggestTerminalCommand, SSH_CONNECT_COMMAND, type SSHAccessStatus } from './sshAccess';
 
 const CONTACT_EMAIL = 'joshterk@javadevjt.tech';
 const CONTACT_LINKEDIN = 'https://www.linkedin.com/in/joshuaterk/';
@@ -39,6 +42,7 @@ interface CommandOutput {
   output: string;
   type?: 'success' | 'error' | 'info';
   runner?: { view: RunnerView; id: number };
+  ssh?: boolean;
 }
 
 type RunnerStreamConnection = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'unavailable';
@@ -74,6 +78,7 @@ const CustomTerminalEnhanced: React.FC<CustomTerminalEnhancedProps> = ({
   const [runnerSnapshot, setRunnerSnapshot] = useState<RunnerStatsSnapshot | null>(null);
   const [runnerConnection, setRunnerConnection] = useState<RunnerStreamConnection>('idle');
   const [runnerNow, setRunnerNow] = useState(Date.now());
+  const [sshAccess, setSSHAccess] = useState<SSHAccessStatus | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const runnerRef = useRef<HTMLDivElement>(null);
   const runnerId = useRef(0);
@@ -173,6 +178,10 @@ CUSTOMIZATION:
   turbo       - Toggle instant responses
   scanlines   - Toggle CRT scan lines effect
 
+${sshAccess?.enabled ? `NETWORK ACCESS:
+${getSSHHelpEntry(sshAccess)}
+
+` : ''}
 FUN STUFF:
   banner      - Display ASCII art banner
   cowsay <msg> - ASCII art message
@@ -190,6 +199,8 @@ TYPE 'secrets' TO SEE DISCOVERED EASTER EGGS`,
     whoami: () => clientInfo ? `${clientInfo.username}@${hostname} (${clientInfo.ipAddress})` : 'visitor@javadevjt.tech',
 
     runner: () => '',
+
+    ssh: () => getSSHManual(sshAccess),
     
     pwd: () => currentPath,
     
@@ -527,6 +538,7 @@ Try some commands you might not expect to work. 😉`;
       const manPages: Record<string, string> = {
         help: 'HELP(1)\n\nNAME\n    help - display available commands\n\nSYNOPSIS\n    help\n\nDESCRIPTION\n    Displays a list of all available terminal commands.',
         runner: RUNNER_MANUAL,
+        ssh: getSSHManual(sshAccess),
         ls: 'LS(1)\n\nNAME\n    ls - list directory contents\n\nSYNOPSIS\n    ls\n\nDESCRIPTION\n    Lists files and directories in the current directory.',
         cd: 'CD(1)\n\nNAME\n    cd - change directory\n\nSYNOPSIS\n    cd <directory>\n\nDESCRIPTION\n    Changes the current directory to the specified path.',
         cat: 'CAT(1)\n\nNAME\n    cat - concatenate and display file contents\n\nSYNOPSIS\n    cat <filename>\n\nDESCRIPTION\n    Displays the contents of the specified file.',
@@ -778,7 +790,9 @@ Let's build something amazing.`;
 
   const getAutocompleteSuggestions = (input: string): string[] => {
     if (!input.trim()) {
-      return Object.keys(commands).filter(cmd => typeof commands[cmd] !== 'function' || cmd !== 'clear');
+      return Object.keys(commands).filter(cmd =>
+        cmd !== 'clear' && shouldSuggestTerminalCommand(cmd, sshAccess)
+      );
     }
 
     // Special handling for ./ file execution
@@ -800,7 +814,7 @@ Let's build something amazing.`;
 
     if (parts.length === 1) {
       return Object.keys(commands).filter(cmd =>
-        cmd.startsWith(currentCmd) && (typeof commands[cmd] !== 'function' || cmd !== 'clear')
+        cmd.startsWith(currentCmd) && cmd !== 'clear' && shouldSuggestTerminalCommand(cmd, sshAccess)
       );
     }
 
@@ -912,7 +926,7 @@ Let's build something amazing.`;
         try {
           if (commandKey === 'echo' || commandKey === 'cowsay' || commandKey === 'man' || 
               commandKey === 'find' || commandKey === 'grep' || commandKey === 'sudo' || 
-              commandKey === 'theme' || commandKey === 'blog' || commandKey === 'portfolio' ||
+              commandKey === 'theme' || commandKey === 'blog' || commandKey === 'portfolio' || commandKey === 'ssh' ||
               commandKey === 'resume' || commandKey === 'cv') {
             output = await cmdFunc(args.join(' '));
           } else if (commandKey === 'cd') {
@@ -933,7 +947,12 @@ Let's build something amazing.`;
       outputType = 'error';
     }
 
-    setHistory(prev => [...prev, { command: trimmedCmd, output, type: outputType }]);
+    setHistory(prev => [...prev, {
+      command: trimmedCmd,
+      output,
+      type: outputType,
+      ssh: commandKey === 'ssh' && Boolean(sshAccess?.enabled),
+    }]);
     setCommandHistory(prev => [...prev, trimmedCmd]);
     setCommand('');
   };
@@ -1011,6 +1030,21 @@ Let's build something amazing.`;
         console.error('Error fetching client info:', error);
         setClientInfo({ username: 'visitor', ipAddress: 'unknown', hostname: 'javadevjt.tech' });
       });
+  }, []);
+
+  useEffect(() => {
+    let ignore = false;
+    axios.get<unknown>('/api/content/ssh')
+      .then(response => {
+        if (!ignore) setSSHAccess(parseSSHAccessStatus(response.data));
+      })
+      .catch(() => {
+        if (!ignore) setSSHAccess({ enabled: false, fingerprint: '' });
+      });
+
+    return () => {
+      ignore = true;
+    };
   }, []);
 
   const hasRunnerOutput = history.some(item => item.runner);
@@ -1200,6 +1234,7 @@ Let's build something amazing.`;
           lineHeight: '1.4'
         }}
       >
+        <header className="terminal-portfolio-header">
         <div className="terminal-mobile-header">
           <h1>Joshua Terk</h1>
           <p>Senior Software Engineer</p>
@@ -1329,6 +1364,8 @@ ${turboMode ? '⚡ TURBO MODE ENABLED ⚡' : ''}
 `}
           </pre>
         </div>
+        {sshAccess?.enabled && <SSHInvitation access={sshAccess} theme={theme} />}
+        </header>
         {history.map((item, index) => (
           <div key={index} ref={index === history.length - 1 && item.output === resumeTextCache ? resumeRef : undefined}>
             <div style={{ color: theme.prompt }}>
@@ -1347,6 +1384,17 @@ ${turboMode ? '⚡ TURBO MODE ENABLED ⚡' : ''}
                     initialView={item.runner.view}
                   />
                 </div>
+              ) : item.ssh ? (
+                <>
+                  <pre className="ssh-command-preview">{item.output}</pre>
+                  <SSHCopyButton
+                    text={SSH_CONNECT_COMMAND}
+                    label="SSH command"
+                    buttonLabel="Copy SSH command"
+                    theme={theme}
+                    secondary
+                  />
+                </>
               ) : item.output === resumeTextCache ? (
                 <ResumeView text={item.output} accent={theme.prompt} downloadUrl={resumeDownloadUrl} />
               ) : (

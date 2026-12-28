@@ -1,0 +1,60 @@
+# Guest SSH portfolio
+
+The SSH app is a separate, anonymous presentation of the portfolio. It is disabled on the website until a verified host fingerprint is configured. Building the branch does not create a Cloudflare route.
+
+## Connecting after activation
+
+The website offers a copy button both in the welcome area and in the result of typing `ssh`. Use OpenSSH and [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) in your own terminal. Optional setup commands install cloudflared and connect on macOS with Homebrew or Debian/Ubuntu with [Cloudflare's APT repository](https://pkg.cloudflare.com/) already configured. On Windows, use the separate WinGet install command, then open a fresh PowerShell window and paste the connection command. The page never runs an installer. If the browser denies clipboard access, the button selects the command for manual copying.
+
+```sh
+ssh -o "ProxyCommand=cloudflared access ssh --hostname ssh.javadevjt.tech" guest@javadevjt.tech
+```
+
+Compare the Ed25519 fingerprint with the one on the HTTPS website before accepting the first prompt. Stop if it differs. No account, password or user key is needed. For the short form, merge the following into your OpenSSH client config (usually `~/.ssh/config`) before any conflicting wildcard. The website can also copy this block.
+
+```sshconfig
+Host javadevjt.tech
+  HostName javadevjt.tech
+  User guest
+  ProxyCommand cloudflared access ssh --hostname ssh.javadevjt.tech
+```
+
+Then use `ssh javadevjt.tech`. The connection uses the [Cloudflare SSH WebSocket transport](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/protocols/) for the SSH subdomain. The main site's HTTPS service is unchanged. A bare SSH client without the proxy configuration cannot connect on port 22 through a standard tunnel.
+
+- Try `about`, `ls`, `portfolio --filter Java`, `blog`, `resume`, `theme amber` or `help`. The PDF command prints a public link.
+- Use Tab for completion, the arrow keys for editing and history, PgUp/PgDn to read long pages and Ctrl+D to exit. Each session owns its virtual directory and command history.
+- `runner` opens the live console. Tab and Shift+Tab move between Activity, Queue, History, Records, Tour and Brief. Arrow keys explore the selected view. Space controls replay in Activity. Press q or Escape to go back.
+- With the alias installed, `ssh javadevjt.tech runner --brief` prints one snapshot. `ssh -t javadevjt.tech runner --queue` stays live. Old snapshots show their age or a stale label. The enhanced views need the newer website and publisher report format. Older reports still provide basic totals and wait times.
+
+## Trust boundaries
+
+Only the dedicated connector and the guest app share a network namespace. The app binds IPv4 loopback on 2222. The [Compose template](../ssh/compose.example.yaml) publishes no host ports and gives each process its own read-only file mount. Neither process needs a Docker socket, host networking, runner credentials or the private metrics intake. Do not route this hostname to the host SSH daemon.
+
+The Go SSH server implements a single virtual session with an in-process Bubble Tea terminal. Anonymous guests have no OS account. The server rejects forwarding, other channels, environment changes, SFTP, X11 and agent requests. Exec requests go through the same portfolio dispatcher as interactive input. There is no subprocess, host PTY or host file browser. Input, dimensions and output are bounded. The service allows 32 concurrent connections, a burst of 16 new connections and four per second thereafter. Setup has a 12-second deadline. Interactive input times out after five minutes idle and connections last at most 30 minutes. Limits apply globally because the origin sees the connector address.
+
+The app makes GET requests to fixed HTTPS paths on `javadevjt.tech` for public content. Redirects are disabled. One shared `/api/runner-stats/stream` reader accepts validated aggregate reports. The SSH service cannot publish statistics. It has no private management endpoint. Exclude the host key and tunnel token from source control, container layers, build logs and public responses.
+
+## Verification
+
+From the repository root, run `./mvnw clean verify` on JDK 25 with Node and npm installed. This runs the website build and tests. For the SSH service, install the Go version in [go.mod](../ssh/go.mod), a C compiler for race testing, and the OpenSSH client.
+
+```sh
+cd ssh
+go mod verify
+go vet ./...
+go test -race ./...
+CHECK_PUBLIC_WEBSITE=1 go test -count=1 -run '^TestPublicWebsite$' .
+```
+
+The default tests use local endpoints, an ephemeral host key and synthetic data. The optional last command reads the live public website using a loopback SSH test server. It needs a current public report. CI builds the [separate image](../ssh/Dockerfile) and scans its OCI archive. It does not publish the SSH image or deploy a tunnel.
+
+## Operator activation
+
+Production DNS, traffic routing and release are separate operations. Obtain the owner's approval before activating them.
+
+1. Publish the reviewed, scanned SSH image through an approved release path and record its immutable digest and source revision. Verify the connector image digest against Cloudflare's release. Use those full digest references for `PORTFOLIO_IMAGE` and `CLOUDFLARED_IMAGE`. Keep SSH out of the website and runner deployment mappings.
+2. Generate an Ed25519 host key once in protected storage outside the worktree. Use `ssh-keygen -t ed25519 -N '' -f /protected/ssh_host_ed25519_key` only for a new key. Record the SHA256 field of `ssh-keygen -lf /protected/ssh_host_ed25519_key.pub -E sha256`. Back up the key privately. Preserve it across restarts.
+3. Prepare a dedicated remotely managed Cloudflare Tunnel with a connector token in a separate file. Use a connector version supporting [the token file option](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/cloudflared-parameters/run-parameters/). Set `SSH_HOST_KEY_FILE` and `TUNNEL_TOKEN_FILE` to their absolute host paths. Each file should be owned by UID 65532, mode 0400. Only the connector gets the tunnel token. Review `docker compose -f ssh/compose.example.yaml config` and deploy both services as a unit. Restrict network egress to DNS, Cloudflare Tunnel transport and the public website. Verify private management networks are unreachable from this namespace.
+4. Configure exactly one public hostname, `ssh.javadevjt.tech`, with service `ssh://127.0.0.1:2222` via the dedicated tunnel. Keep unknown hosts closed. Use Cloudflare's proxied tunnel route. Do not add an origin A/AAAA record, inbound port mapping, wildcard, broad Access bypass or residential address. Review any matching Access policies. This is an intentionally public portfolio. A login policy will prompt visitors and changes the guest experience.
+5. From outside the network, run the documented copy command, compare the host fingerprint with the protected record and verify interactive commands, resizing, live reports, exit and one-shot output. Verify denial of forwarding and SFTP, no exposed host listener and continued normal HTTPS service. Confirm restart preserves the fingerprint. Only then set `WEBSITE_SSH_FINGERPRINT` for the website to the canonical public value (`SHA256:` followed by 43 unpadded Base64 characters). Verify `GET /api/content/ssh` and copy from a fresh page.
+6. To withdraw access, disable the dedicated hostname or connector and clear the website setting. Clearing the setting alone only hides the invitation. Restore a previously verified digest with its existing key if rolling back. For a compromised key, keep the route offline during replacement and publish the verified new fingerprint before asking clients to trust it.

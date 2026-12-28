@@ -64,6 +64,28 @@ jobs:
         with:
           profile: remote-tls
 
+      - name: Test guest SSH with OpenSSH and build the isolated service
+        uses: javaDevJT/actions-commons/actions/build-image@main
+        env:
+          DOCKER_BUILD_RECORD_RETENTION_DAYS: "1"
+        with:
+          context: ./ssh
+          file: ./ssh/Dockerfile
+          target: runtime
+          platforms: linux/amd64
+          outputs: type=oci,dest=${{ runner.temp }}/ssh-portfolio.oci.tar
+          push: false
+          no-cache-filters: builder
+      - name: Scan the SSH service and generate its SBOM
+        uses: javaDevJT/actions-commons/actions/container-security@main
+        with:
+          phase: scan
+          profile: anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2
+          image: oci-archive:${{ runner.temp }}/ssh-portfolio.oci.tar
+          platforms: "linux/amd64"
+          report-directory: ${{ runner.temp }}/container-security/ssh-portfolio
+          artifact-name: container-security-${{ github.job }}-ssh-portfolio
+
       - name: Prepare disk build cache
         id: ci_disk_cache_1
         run: ci-cache "truenas-15ed4a3293d99fba"

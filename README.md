@@ -34,6 +34,7 @@ Vite serves the development UI on port 3000. `npm run build` runs TypeScript che
 
 ## Current application
 
+- The optional [guest SSH portfolio](docs/ssh-portfolio.md) offers one-click connection instructions, public portfolio commands and the live runner console through a dedicated Cloudflare Tunnel. The invitation stays hidden until a host fingerprint is configured.
 - [App.tsx](frontend/src/App.tsx) renders the boot sequence and [CustomTerminalEnhanced.tsx](frontend/src/components/CustomTerminalEnhanced.tsx).
 - Content such as `about`, `portfolio`, `blog`, and `resume` comes from [classpath resources](src/main/resources/directories) and the [content API](src/main/java/com/jtdev/website/controller/ContentController.java).
 - Contact information is returned by `GET /api/contact`. The current site uses contact links; it does not submit or persist a contact form.
