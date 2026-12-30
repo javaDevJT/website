@@ -72,6 +72,8 @@ jobs:
           context: ./ssh
           file: ./ssh/Dockerfile
           target: runtime
+          build-args: |
+            QB_SOURCE_COMMIT=${{ github.event.pull_request.head.sha || github.sha }}
           platforms: linux/amd64
           outputs: type=oci,dest=${{ runner.temp }}/ssh-portfolio.oci.tar
           push: false

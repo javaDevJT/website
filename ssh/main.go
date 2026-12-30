@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -65,6 +66,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	context.AfterFunc(ctx, func() { listener.Close() })
+	health := healthServer(listener.Addr().String(), signer.PublicKey(), sourceCommit)
+	context.AfterFunc(ctx, func() { health.Close() })
+	go func() {
+		if err := health.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
 	site := newPublicSite()
 	go site.follow(ctx)
 	log.Printf("Portfolio SSH ready, host key %s", ssh.FingerprintSHA256(signer.PublicKey()))
