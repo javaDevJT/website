@@ -102,9 +102,9 @@ public final class PackagedRuntimeTelemetrySmoke {
             try (var context = application.run()) {
                 require(context.getEnvironment().getRequiredProperty("QB_SOURCE_COMMIT").equals(expectedVersion),
                         "runtime configuration did not pin the resolved source identity");
-                context.getBean(SdkTracerProvider.class);
-                context.getBean(SdkLoggerProvider.class);
-                context.getBean(OtlpMeterRegistry.class);
+                var traces = context.getBean(SdkTracerProvider.class);
+                var logs = context.getBean(SdkLoggerProvider.class);
+                var registry = context.getBean(OtlpMeterRegistry.class);
 
                 int port = context.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
                 HttpRequest healthRequest = HttpRequest.newBuilder(URI.create(
@@ -126,30 +126,27 @@ public final class PackagedRuntimeTelemetrySmoke {
                 require(!response.body().isBlank(), "packaged application content read returned an empty body");
 
                 OpenTelemetry telemetry = context.getBean(OpenTelemetry.class);
-                Span span = telemetry.getTracer("website.packaged-runtime-smoke")
-                        .spanBuilder("packaged.runtime.smoke").startSpan();
+                var tracer = telemetry.getTracer("website.packaged-runtime-smoke");
+                var logger = LoggerFactory.getLogger(PackagedRuntimeTelemetrySmoke.class);
+                // Slow startup can export unrelated batches before the privacy fixtures.
+                // Exercise that ordering even on a fast machine.
+                tracer.spanBuilder("packaged.runtime.startup").startSpan().end();
+                logger.info("packaged runtime startup");
+                flush(traces, logs);
+
+                Span span = tracer.spanBuilder("packaged.runtime.smoke").startSpan();
                 span.setAttribute("fixture.trace", TRACE_EMAIL);
                 span.end();
-                LoggerFactory.getLogger(PackagedRuntimeTelemetrySmoke.class)
-                        .warn("packaged runtime telemetry fixture email={}", LOG_EMAIL);
+                logger.warn("packaged runtime telemetry fixture email={}", LOG_EMAIL);
 
-                OtlpMeterRegistry registry = context.getBean(OtlpMeterRegistry.class);
                 registry.counter("packaged.runtime.smoke").increment();
                 var publish = OtlpMeterRegistry.class.getDeclaredMethod("publish");
                 publish.setAccessible(true);
                 publish.invoke(registry);
-                require(context.getBean(SdkTracerProvider.class).forceFlush()
-                                .join(10, TimeUnit.SECONDS).isSuccess(), "trace exporter did not flush");
-                require(context.getBean(SdkLoggerProvider.class).forceFlush()
-                                .join(10, TimeUnit.SECONDS).isSuccess(), "log exporter did not flush");
+                flush(traces, logs);
 
-                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-                while (EXPORTS.size() < 3 && System.nanoTime() < deadline) Thread.sleep(25);
-                for (String signal : List.of("traces", "logs", "metrics")) {
-                    ReceivedExport exported = EXPORTS.stream()
-                            .filter(item -> item.path().equals("/v1/" + signal))
-                            .findFirst().orElseThrow(() -> new IllegalStateException(
-                                    "packaged runtime did not deliver " + signal + " to the local fixture"));
+                for (ReceivedExport exported : awaitFixtureExports()) {
+                    String signal = exported.path().substring("/v1/".length());
                     require(exported.bodyBytes() > 0, signal + " export body was empty");
                     require(exported.contentType() != null && exported.contentType().startsWith("application/x-protobuf"),
                             signal + " export did not use OTLP protobuf");
@@ -171,18 +168,10 @@ public final class PackagedRuntimeTelemetrySmoke {
                                     && !exported.bodyText().contains(FILTERED_EMAIL)
                                     && !exported.bodyText().contains("user.email"),
                             signal + " export leaked or retained a filtered resource value");
-                    if (signal.equals("traces")) {
-                        require(exported.fixtureTraceRedacted(),
-                                "trace export lost the fixture span or its redacted attribute");
-                        require(!exported.bodyText().contains(TRACE_EMAIL),
-                                "trace export leaked a private span attribute");
-                    }
-                    if (signal.equals("logs")) {
-                        require(exported.fixtureLogRedacted(),
-                                "log export lost the fixture record or its redacted message");
-                        require(!exported.bodyText().contains(LOG_EMAIL),
-                                "log export leaked a private log body value");
-                    }
+                    require(!exported.bodyText().contains(TRACE_EMAIL),
+                            signal + " export leaked a private span attribute");
+                    require(!exported.bodyText().contains(LOG_EMAIL),
+                            signal + " export leaked a private log body value");
                 }
             } finally {
                 io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender.install(OpenTelemetry.noop());
@@ -192,6 +181,28 @@ public final class PackagedRuntimeTelemetrySmoke {
         } finally {
             receiver.stop(0);
             Files.deleteIfExists(keyFile);
+        }
+    }
+
+    private static void flush(SdkTracerProvider traces, SdkLoggerProvider logs) {
+        require(traces.forceFlush().join(10, TimeUnit.SECONDS).isSuccess(), "trace exporter did not flush");
+        require(logs.forceFlush().join(10, TimeUnit.SECONDS).isSuccess(), "log exporter did not flush");
+    }
+
+    private static List<ReceivedExport> awaitFixtureExports() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (true) {
+            var exports = List.copyOf(EXPORTS);
+            boolean trace = exports.stream().anyMatch(ReceivedExport::fixtureTraceRedacted);
+            boolean log = exports.stream().anyMatch(ReceivedExport::fixtureLogRedacted);
+            boolean metrics = exports.stream().anyMatch(item -> item.path().equals("/v1/metrics"));
+            if (trace && log && metrics) return exports;
+            if (System.nanoTime() >= deadline) {
+                require(trace, "trace export lost the fixture span or its redacted attribute");
+                require(log, "log export lost the fixture record or its redacted message");
+                throw new IllegalStateException("packaged runtime did not deliver metrics to the local fixture");
+            }
+            Thread.sleep(25);
         }
     }
 
