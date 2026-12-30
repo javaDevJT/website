@@ -15,12 +15,12 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
 
   DOCKER_BUILD_RECORD_UPLOAD: "false"
 jobs:
   build-and-push:
-    name: Build and Push Docker Image
+    # Quarterback binds each image digest to one exact, successful job name.
+    name: ${{ matrix.publisher }}
     if: >-
       (github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
@@ -30,8 +30,20 @@ jobs:
       github.event.workflow_run.head_sha != '' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - publisher: Build and Push Docker Image
+            suffix: ''
+            context: .
+            rebuild: runtime-base,smoke-test,security-scan
+          - publisher: Build and Push SSH Portfolio Image
+            suffix: -ssh
+            context: ./ssh
+            rebuild: builder
     concurrency:
-      group: website-production-deploy
+      group: website-production-deploy${{ matrix.suffix }}
       cancel-in-progress: false
     runs-on: truenas-website-storage-24g
     timeout-minutes: 40
@@ -102,12 +114,13 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           context: git
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: ${{ env.REGISTRY }}/${{ github.repository }}${{ matrix.suffix }}
           tags: |
             type=raw,value=latest
             type=sha,prefix=main-
 
       - name: Prepare disk build cache
+        if: matrix.suffix == ''
         id: ci_disk_cache_1
         run: ci-cache "truenas-15ed4a3293d99fba"
       - name: Prepare immutable image and release tags
@@ -126,13 +139,12 @@ jobs:
           DOCKER_BUILD_RECORD_RETENTION_DAYS: "1"
         with:
           outputs: ${{ steps.container_security_1.outputs.exporter }}
-          cache-from: |
-            type=local,src=${{ steps.ci_disk_cache_1.outputs.from }}
+          cache-from: ${{ steps.ci_disk_cache_1.outputs.from && format('type=local,src={0}', steps.ci_disk_cache_1.outputs.from) || '' }}
           cache-to: ${{ steps.ci_disk_cache_1.outputs.to && format('type=local,dest={0},mode=max,ignore-error=true', steps.ci_disk_cache_1.outputs.to) || '' }}
-          context: .
-          file: ./Dockerfile
+          context: ${{ matrix.context }}
+          file: ${{ matrix.context }}/Dockerfile
           target: runtime
-          no-cache-filters: runtime-base,smoke-test,security-scan
+          no-cache-filters: ${{ matrix.rebuild }}
           build-args: |
             QB_SOURCE_COMMIT=${{ env.TESTED_SHA }}
           push: false # Push-by-digest is configured in the exporter; tags follow the scan.

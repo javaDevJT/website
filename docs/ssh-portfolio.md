@@ -46,13 +46,28 @@ go test -race ./...
 CHECK_PUBLIC_WEBSITE=1 go test -count=1 -run '^TestPublicWebsite$' .
 ```
 
-The default tests use local endpoints, an ephemeral host key and synthetic data. The optional last command reads the live public website using a loopback SSH test server. It needs a current public report. CI builds the [separate image](../ssh/Dockerfile) and scans its OCI archive. It does not publish the SSH image or deploy a tunnel.
+The default tests use local endpoints, an ephemeral host key and synthetic data. The optional last command reads the live public website using a loopback SSH test server. It needs a current public report. PR CI builds the [separate image](../ssh/Dockerfile) and scans its OCI archive. Production publication happens in the [trusted deployment workflow](../.github/workflows/deploy.yml).
+
+## Publication and receipts
+
+The deployment workflow uses two jobs for the same tested main revision. Each job builds its own context, scans the candidate digest, rechecks main, publishes its own tags and emits one digest marker. The [receipt workflow](../.github/workflows/quarterback-build-receipt.yml) verifies the successful deployment run before signing. With both publishers enabled, the repository variable `QB_IMAGE_TARGETS_JSON` should contain the following entries.
+
+```json
+[
+  {"imageRepository":"javadevjt/website","publisherJobName":"Build and Push Docker Image"},
+  {"imageRepository":"javadevjt/website-ssh","publisherJobName":"Build and Push SSH Portfolio Image"}
+]
+```
+
+When transitioning from a single publisher, let older website-only receipts finish first. Confirm both exact job names and their digest markers on the new trusted run before enabling the second target. If the signer has already run, use its manual dispatch with the same successful deployment run ID and attempt. Verify both persisted receipts match that run, source and the respective GHCR digests. A failed publisher prevents automatic signing of the run. The signing workflow does not create a deployment mapping or publish a DNS route.
+
+Run `node --test scripts/portable-build-receipt.test.mjs` from the repository root for an offline check using synthetic job records and an ephemeral signing key.
 
 ## Operator activation
 
 Production DNS, traffic routing and release are separate operations. Obtain the owner's approval before activating them.
 
-1. Publish the reviewed, scanned SSH image through an approved release path and record its immutable digest and source revision. Verify the connector image digest against Cloudflare's release. Use those full digest references for `PORTFOLIO_IMAGE` and `CLOUDFLARED_IMAGE`. Keep SSH out of the website and runner deployment mappings.
+1. Use the verified SSH receipt to select `ghcr.io/javadevjt/website-ssh@sha256:…` and record its immutable digest and source revision. Verify the connector image digest against Cloudflare's release. Use those full digest references for `PORTFOLIO_IMAGE` and `CLOUDFLARED_IMAGE`. Keep SSH out of the website and runner deployment mappings.
 2. Generate an Ed25519 host key once in protected storage outside the worktree. Use `ssh-keygen -t ed25519 -N '' -f /protected/ssh_host_ed25519_key` only for a new key. Record the SHA256 field of `ssh-keygen -lf /protected/ssh_host_ed25519_key.pub -E sha256`. Back up the key privately. Preserve it across restarts.
 3. Prepare a dedicated remotely managed Cloudflare Tunnel with a connector token in a separate file. Use a connector version supporting [the token file option](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/cloudflared-parameters/run-parameters/). Set `SSH_HOST_KEY_FILE` and `TUNNEL_TOKEN_FILE` to their absolute host paths. Each file should be owned by UID 65532, mode 0400. Only the connector gets the tunnel token. Review `docker compose -f ssh/compose.example.yaml config` and deploy both services as a unit. Restrict network egress to DNS, Cloudflare Tunnel transport and the public website. Verify private management networks are unreachable from this namespace.
 4. Configure exactly one public hostname, `ssh.javadevjt.tech`, with service `ssh://127.0.0.1:2222` via the dedicated tunnel. Keep unknown hosts closed. Use Cloudflare's proxied tunnel route. Do not add an origin A/AAAA record, inbound port mapping, wildcard, broad Access bypass or residential address. Review any matching Access policies. This is an intentionally public portfolio. A login policy will prompt visitors and changes the guest experience.

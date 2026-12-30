@@ -46,12 +46,12 @@ jobs:
           report_path: ${{ runner.temp }}/commons-gitleaks-${{ github.job }}.json
           policy_profile: website-snapshot
           findings_gate: step
-      - name: Test deployment CI identity and transient retry guard
+      - name: Test deployment CI identity, retry guard and publisher receipts
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { execFileSync } = require('node:child_process');
-            execFileSync(process.execPath, ['--test', '.github/scripts/wait-for-daily-ci.test.cjs'], { stdio: 'inherit' });
+            execFileSync(process.execPath, ['--test', '.github/scripts/wait-for-daily-ci.test.cjs', 'scripts/portable-build-receipt.test.mjs'], { stdio: 'inherit' });
 
       - name: Log in to Docker Hub
         if: github.event_name != 'pull_request_target' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')
