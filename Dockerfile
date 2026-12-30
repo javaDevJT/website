@@ -72,10 +72,15 @@ RUN apk --root-tmpfs=no upgrade --no-cache && \
     apk --root-tmpfs=no add --no-cache /tmp/zlib.apk /tmp/dash.apk && rm /tmp/zlib.apk /tmp/dash.apk && \
     apk list --installed zlib | grep -Eq '^zlib-1[.]4-r0[[:space:]]' && \
     test -L /usr/lib/libz.so.1 && test -e /usr/lib/libz.so.1 && \
-    apk --root-tmpfs=no add --no-cache ca-certificates libstdc++ fontconfig font-dejavu && \
+    apk --root-tmpfs=no add --no-cache ca-certificates-bundle libstdc++ fontconfig font-dejavu && \
     addgroup -g 1001 -S spring && \
     adduser -u 1001 -S spring -G spring && \
-    apk --root-tmpfs=no del --no-cache busybox busybox-binsh ssl_client
+    apk --root-tmpfs=no del --no-cache busybox busybox-binsh ssl_client apk-tools
+
+# Copy only the installed runtime tree, including its APK inventory. This keeps
+# the package manager and its OpenSSL dependencies out of all published layers.
+FROM scratch AS runtime-files
+COPY --from=runtime-base / /
 ENV JAVA_HOME=/opt/java
 ENV PATH="$JAVA_HOME/bin:$PATH" \
     JAVA_OPTS="-Xms256m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Djava.awt.headless=true"
@@ -91,7 +96,7 @@ ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
 
 # Run the packaged app as the production UID to verify the linked Java modules,
 # PDF extraction, content parsing, and the actual generated web assets.
-FROM runtime-base AS smoke-test
+FROM runtime-files AS smoke-test
 ARG QB_SOURCE_COMMIT=unknown
 RUN --network=none --mount=type=bind,from=node-toolchain,source=/bin/busybox,target=/tmp/busybox \
     set -eu; \
@@ -107,6 +112,12 @@ RUN --network=none --mount=type=bind,from=node-toolchain,source=/bin/busybox,tar
     test ! -e /usr/bin/ssl_client; \
     test ! -e /usr/bin/curl; \
     test ! -e /usr/lib/libcurl.so.4; \
+    test ! -e /sbin/apk; \
+    test ! -e /usr/lib/libcrypto.so.3; \
+    test ! -e /usr/lib/libssl.so.3; \
+    test -s /lib/apk/db/installed; \
+    test -s /etc/ssl/certs/ca-certificates.crt; \
+    test -s /opt/java/lib/security/cacerts; \
     test -r /app/WebsiteHealthcheck.class; \
     test ! -e /opt/java/bin/javac; \
     umask 077; \
@@ -165,10 +176,10 @@ RUN --mount=type=bind,from=smoke-test,source=/,target=/scan-root \
     touch /scan-passed
 
 # Default builds publish only the application and linked runtime.
-FROM runtime-base AS runtime
+FROM runtime-files AS runtime
 ARG QB_SOURCE_COMMIT=unknown
 ENV QB_SOURCE_COMMIT=${QB_SOURCE_COMMIT}
 # This read-only build mount forces publication to depend on a scan of this
-# exact runtime-base filesystem without shipping the scanner or scan files.
+# exact runtime filesystem without shipping the scanner or scan files.
 RUN --mount=type=bind,from=security-scan,source=/scan-passed,target=/scan-passed \
     test -f /scan-passed

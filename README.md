@@ -48,7 +48,9 @@ Vite serves the development UI on port 3000. `npm run build` runs TypeScript che
 
 [CI](.github/workflows/ci.yml) and [deployment configuration](.github/workflows/deploy.yml) contain the automated build and image-publication rules. The [maintenance audit](docs/maintenance-audit-2026-09-28.md) covers the private-runner contract, validation evidence, and activation boundaries. The [daily deploy gate repair](docs/daily-deploy-gate-repair-2026-10-08.md) covers API retries, manual validation, and the required Renovate check policy.
 
-The [Dockerfile](Dockerfile) tests and builds with Java 25 and Node 26, then uses `jdeps` and `jlink` to create the Java runtime. The final Alpine image contains the application and linked runtime, runs as UID/GID 1001, and excludes Maven, Node, Java compiler tools, and source resources outside the JAR. CI boots that image, exercises PDF/content/UI routes, and scans its filesystem with Trivy before image publication. Any reported OS or Java-library vulnerability fails the scan; the scan uses current advisory data rather than guaranteeing future vulnerability absence.
+The [Dockerfile](Dockerfile) tests and builds with Java 25 and Node 26, then uses `jdeps` and `jlink` to create the Java runtime. The final image runs as UID/GID 1001. It retains Alpine's package inventory, the system CA bundle and Java's trust store. The build removes the package manager and its OpenSSL dependencies before copying the runtime filesystem into a fresh image. Maven, Node, Java compiler tools and source files outside the JAR stay in the build stages.
+
+CI boots the runtime, exercises PDF, content and UI routes, and checks that the inventory and both trust stores are present. Trivy scans the filesystem for OS and Java vulnerabilities. Grype checks the built image for High and Critical findings before publication.
 
 Container and reverse-proxy settings live under [infrastructure](infrastructure/). Verify the locally installed Docker or Podman Compose provider before running its commands.
 
