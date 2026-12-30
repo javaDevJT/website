@@ -16,6 +16,171 @@ body {
   display: none;
 }
 
+.terminal-portfolio-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  flex-wrap: wrap;
+  margin: 0 auto 20px;
+}
+
+.terminal-desktop-header {
+  min-width: 0;
+}
+
+.ssh-invitation {
+  flex: 0 1 360px;
+  width: min(100%, 360px);
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+  padding: 14px;
+  white-space: normal;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ssh-invitation * {
+  box-sizing: border-box;
+}
+
+.ssh-invitation-title {
+  margin: 8px 0 5px;
+  font-size: 17px;
+}
+
+.ssh-invitation-copy,
+.ssh-details-content p {
+  margin: 7px 0;
+}
+
+.ssh-command-preview {
+  width: 100%;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid currentColor;
+  background: rgba(127, 127, 127, 0.08);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.ssh-copy-button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: 2px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ssh-copy-button:focus-visible,
+.ssh-platform-select:focus-visible,
+.ssh-details summary:focus-visible,
+.ssh-command-preview:focus-visible,
+.ssh-copy-fallback textarea:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.ssh-copy-secondary {
+  min-height: 36px;
+  background: transparent !important;
+}
+
+.ssh-fingerprint {
+  display: grid;
+  gap: 3px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+
+.ssh-fingerprint-label {
+  font-weight: 700;
+}
+
+.ssh-fingerprint code,
+.ssh-alias-block code {
+  font-family: inherit;
+}
+
+.ssh-fingerprint-note {
+  font-size: 10px;
+}
+
+.ssh-copy-status {
+  min-height: 1.4em;
+  margin-top: 5px;
+  font-size: 11px;
+}
+
+.ssh-copy-fallback {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  font-weight: 700;
+}
+
+.ssh-copy-fallback textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid currentColor;
+  padding: 7px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.ssh-details {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed currentColor;
+}
+
+.ssh-details summary {
+  min-height: 36px;
+  display: list-item;
+  padding: 8px 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ssh-details-content {
+  padding-top: 5px;
+}
+
+.ssh-platform-label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.ssh-platform-select {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  font: inherit;
+}
+
+.ssh-details-content a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ssh-alias-block {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed currentColor;
+}
+
 @media (max-width: 900px) {
   .terminal-desktop-header {
     display: none !important;
@@ -25,9 +190,22 @@ body {
     display: block;
     border: 1px solid currentColor;
     padding: 20px 12px;
-    margin-bottom: 24px;
     white-space: normal;
     text-align: center;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .terminal-portfolio-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .ssh-invitation {
+    flex: none;
+    width: min(100%, 520px);
+    align-self: center;
   }
 
   .terminal-mobile-header h1 {
@@ -70,6 +248,12 @@ body {
 
   .terminal-input-row input {
     flex-basis: 100% !important;
+    min-height: 44px;
+  }
+
+  .ssh-copy-button,
+  .ssh-platform-select,
+  .ssh-details summary {
     min-height: 44px;
   }
 }

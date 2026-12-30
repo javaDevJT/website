@@ -1,0 +1,9 @@
+# Ordered rules for the dedicated tunnel only. No host ports or credentials.
+ingress:
+  - hostname: ssh.javadevjt.tech
+    path: ^/healthz$
+    service: http://127.0.0.1:8081
+  - hostname: ssh.javadevjt.tech
+    path: ^/?$
+    service: ssh://127.0.0.1:2222
+  - service: http_status:404
