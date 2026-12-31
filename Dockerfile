@@ -22,41 +22,41 @@ RUN REPODEST=/packages abuild -d && \
     cd /build/dash && REPODEST=/packages abuild -d && \
     cp /packages/*/*/dash-*.apk /out/dash.apk
 
-FROM eclipse-temurin:25.0.5.1_2-jdk-alpine-3.24@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78 AS backend-build
+FROM eclipse-temurin:25.0.5.1_2-jdk-alpine-3.24@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78 AS jdk
 RUN apk add --no-cache libstdc++ libatomic
+
+FROM jdk AS backend-build
 COPY --from=node-toolchain /usr/local/ /usr/local/
 WORKDIR /app
 COPY pom.xml mvnw ./
 COPY .mvn ./.mvn
 RUN ./mvnw --batch-mode --no-transfer-progress -DskipTests dependency:go-offline
-COPY frontend/package.json frontend/package-lock.json ./frontend/
-RUN cd frontend && npm ci
-COPY frontend ./frontend
-COPY src ./src
-COPY scripts/telemetry-runtime-smoke.sh ./scripts/telemetry-runtime-smoke.sh
 
 FROM backend-build AS backend-check
 ARG QB_SOURCE_COMMIT=unknown
-# Bind this verified build input into the same JAR that the image publishes.
-# The resource path is fixed in application code; runtime configuration cannot
-# select or replace it.
-RUN printf '%s' "$QB_SOURCE_COMMIT" | grep -Eiq '^[[:xdigit:]]{40}$' && \
+# The native snapshotter copies the parent filesystem for every step. Keep
+# source stamping and Maven's npm ci on temporary mounts in one build step.
+# Maven writes the verified JAR outside the mounts, under /app/target.
+RUN --mount=type=bind,source=src,target=/app/src,rw \
+    --mount=type=bind,source=frontend,target=/app/frontend,rw \
+    --mount=type=bind,source=scripts/telemetry-runtime-smoke.sh,target=/app/scripts/telemetry-runtime-smoke.sh \
+    printf '%s' "$QB_SOURCE_COMMIT" | grep -Eiq '^[[:xdigit:]]{40}$' && \
     mkdir -p src/main/resources/META-INF && \
     printf '%s\n' "$QB_SOURCE_COMMIT" | tr '[:upper:]' '[:lower:]' \
-      > src/main/resources/META-INF/website-source-commit
-# Run the same backend tests and frontend checks used for local verification.
-RUN ./mvnw --batch-mode --no-transfer-progress -DfailIfNoTests=true clean verify && \
+      > src/main/resources/META-INF/website-source-commit && \
+    ./mvnw --batch-mode --no-transfer-progress -DfailIfNoTests=true clean verify && \
     sh ./scripts/telemetry-runtime-smoke.sh && \
     cd frontend && npm audit --audit-level=low
 
-FROM backend-check AS java-runtime
-COPY docker/healthcheck/WebsiteHealthcheck.java /tmp/WebsiteHealthcheck.java
+FROM jdk AS java-runtime
 # jdeps finds static JDK dependencies. Reflection, charset and service-provider
 # use in Spring/Hibernate/Netty/PDFBox needs the additional modules below.
-RUN mkdir -p /opt/website-healthcheck && \
+RUN --mount=type=bind,from=backend-check,source=/app/target/website-0.0.1-SNAPSHOT.jar,target=/tmp/website.jar \
+    --mount=type=bind,source=docker/healthcheck/WebsiteHealthcheck.java,target=/tmp/WebsiteHealthcheck.java \
+    mkdir -p /opt/website-healthcheck && \
     javac -d /opt/website-healthcheck /tmp/WebsiteHealthcheck.java && \
-    mkdir /app/unpacked && cd /app/unpacked && \
-    jar -xf /app/target/website-0.0.1-SNAPSHOT.jar && \
+    mkdir -p /app/unpacked && cd /app/unpacked && \
+    jar -xf /tmp/website.jar && \
     modules="$(jdeps --ignore-missing-deps --multi-release 25 --recursive \
       --print-module-deps --class-path 'BOOT-INF/lib/*' BOOT-INF/classes)" && \
     jlink --add-modules "$modules,java.desktop,java.instrument,java.management,java.naming,java.sql,jdk.charsets,jdk.crypto.ec,jdk.localedata,jdk.unsupported,jdk.zipfs" \
@@ -72,10 +72,15 @@ RUN apk --root-tmpfs=no upgrade --no-cache && \
     apk --root-tmpfs=no add --no-cache /tmp/zlib.apk /tmp/dash.apk && rm /tmp/zlib.apk /tmp/dash.apk && \
     apk list --installed zlib | grep -Eq '^zlib-1[.]4-r0[[:space:]]' && \
     test -L /usr/lib/libz.so.1 && test -e /usr/lib/libz.so.1 && \
-    apk --root-tmpfs=no add --no-cache ca-certificates libstdc++ fontconfig font-dejavu && \
+    apk --root-tmpfs=no add --no-cache ca-certificates-bundle libstdc++ fontconfig font-dejavu && \
     addgroup -g 1001 -S spring && \
     adduser -u 1001 -S spring -G spring && \
-    apk --root-tmpfs=no del --no-cache busybox busybox-binsh ssl_client
+    apk --root-tmpfs=no del --no-cache busybox busybox-binsh ssl_client apk-tools
+
+# Copy only the installed runtime tree, including its APK inventory. This keeps
+# the package manager and its OpenSSL dependencies out of all published layers.
+FROM scratch AS runtime-files
+COPY --from=runtime-base / /
 ENV JAVA_HOME=/opt/java
 ENV PATH="$JAVA_HOME/bin:$PATH" \
     JAVA_OPTS="-Xms256m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Djava.awt.headless=true"
@@ -91,7 +96,7 @@ ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
 
 # Run the packaged app as the production UID to verify the linked Java modules,
 # PDF extraction, content parsing, and the actual generated web assets.
-FROM runtime-base AS smoke-test
+FROM runtime-files AS smoke-test
 ARG QB_SOURCE_COMMIT=unknown
 RUN --network=none --mount=type=bind,from=node-toolchain,source=/bin/busybox,target=/tmp/busybox \
     set -eu; \
@@ -107,6 +112,12 @@ RUN --network=none --mount=type=bind,from=node-toolchain,source=/bin/busybox,tar
     test ! -e /usr/bin/ssl_client; \
     test ! -e /usr/bin/curl; \
     test ! -e /usr/lib/libcurl.so.4; \
+    test ! -e /sbin/apk; \
+    test ! -e /usr/lib/libcrypto.so.3; \
+    test ! -e /usr/lib/libssl.so.3; \
+    test -s /lib/apk/db/installed; \
+    test -s /etc/ssl/certs/ca-certificates.crt; \
+    test -s /opt/java/lib/security/cacerts; \
     test -r /app/WebsiteHealthcheck.class; \
     test ! -e /opt/java/bin/javac; \
     umask 077; \
@@ -165,10 +176,10 @@ RUN --mount=type=bind,from=smoke-test,source=/,target=/scan-root \
     touch /scan-passed
 
 # Default builds publish only the application and linked runtime.
-FROM runtime-base AS runtime
+FROM runtime-files AS runtime
 ARG QB_SOURCE_COMMIT=unknown
 ENV QB_SOURCE_COMMIT=${QB_SOURCE_COMMIT}
 # This read-only build mount forces publication to depend on a scan of this
-# exact runtime-base filesystem without shipping the scanner or scan files.
+# exact runtime filesystem without shipping the scanner or scan files.
 RUN --mount=type=bind,from=security-scan,source=/scan-passed,target=/scan-passed \
     test -f /scan-passed

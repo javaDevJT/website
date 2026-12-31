@@ -17,7 +17,19 @@ env:
   DOCKER_BUILD_RECORD_UPLOAD: "false"
 jobs:
   docker-build:
-    name: Build, Test and Scan
+    name: ${{ matrix.check }}
+    # Each job has its own 24 GiB workspace shared with its BuildKit daemon.
+    # Keep the two image builds on separate workers, as in deploy.yml.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: Build, Test and Scan
+            context: .
+            rebuild: backend-check,runtime-base,smoke-test,security-scan
+          - check: Build, Test and Scan SSH Portfolio
+            context: ./ssh
+            rebuild: builder
     if: >-
       github.event_name != 'pull_request_target' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
@@ -47,6 +59,7 @@ jobs:
           policy_profile: website-snapshot
           findings_gate: step
       - name: Test deployment CI identity, retry guard and publisher receipts
+        if: matrix.context == '.'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -64,31 +77,8 @@ jobs:
         with:
           profile: remote-tls
 
-      - name: Test guest SSH with OpenSSH and build the isolated service
-        uses: javaDevJT/actions-commons/actions/build-image@main
-        env:
-          DOCKER_BUILD_RECORD_RETENTION_DAYS: "1"
-        with:
-          context: ./ssh
-          file: ./ssh/Dockerfile
-          target: runtime
-          build-args: |
-            QB_SOURCE_COMMIT=${{ github.event.pull_request.head.sha || github.sha }}
-          platforms: linux/amd64
-          outputs: type=oci,dest=${{ runner.temp }}/ssh-portfolio.oci.tar
-          push: false
-          no-cache-filters: builder
-      - name: Scan the SSH service and generate its SBOM
-        uses: javaDevJT/actions-commons/actions/container-security@main
-        with:
-          phase: scan
-          profile: anchore-syft-0.24.4-grype-7.4.2-upload-7.0.2
-          image: oci-archive:${{ runner.temp }}/ssh-portfolio.oci.tar
-          platforms: "linux/amd64"
-          report-directory: ${{ runner.temp }}/container-security/ssh-portfolio
-          artifact-name: container-security-${{ github.job }}-ssh-portfolio
-
       - name: Prepare disk build cache
+        if: matrix.context == '.'
         id: ci_disk_cache_1
         run: ci-cache "truenas-15ed4a3293d99fba"
       - name: Prepare immutable image and release tags
@@ -100,24 +90,23 @@ jobs:
 
           SECURITY_REPORT_DIRECTORY: ${{ runner.temp }}/container-security/build-1
         run: bash .github/actions/container-security/container-security.sh prepare
-      - name: Test Backend, Verify Linked Runtime and Scan Vulnerabilities
+      - name: Run image tests and build the runtime
         id: container_build_1
         uses: javaDevJT/actions-commons/actions/build-image@main
         env:
           DOCKER_BUILD_RECORD_RETENTION_DAYS: "1"
         with:
           outputs: ${{ steps.container_security_1.outputs.exporter }}
-          cache-from: |
-            type=local,src=${{ steps.ci_disk_cache_1.outputs.from }}
+          cache-from: ${{ steps.ci_disk_cache_1.outputs.from && format('type=local,src={0}', steps.ci_disk_cache_1.outputs.from) || '' }}
           cache-to: ${{ steps.ci_disk_cache_1.outputs.to && format('type=local,dest={0},mode=max,ignore-error=true', steps.ci_disk_cache_1.outputs.to) || '' }}
-          context: .
-          file: ./Dockerfile
+          context: ${{ matrix.context }}
+          file: ${{ matrix.context }}/Dockerfile
           target: runtime
           platforms: linux/amd64
           build-args: |
             QB_SOURCE_COMMIT=${{ github.event.pull_request.head.sha || github.sha }}
-          push: false # Push-by-digest is configured in the exporter; tags follow the scan.
-          no-cache-filters: backend-check,runtime-base,smoke-test,security-scan
+          push: false
+          no-cache-filters: ${{ matrix.rebuild }}
       - name: Generate SBOM and enforce High/Critical vulnerability gate
         id: container_scan_1
         uses: javaDevJT/actions-commons/actions/container-security@main

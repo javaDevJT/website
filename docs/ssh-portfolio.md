@@ -48,7 +48,9 @@ go test -race ./...
 CHECK_PUBLIC_WEBSITE=1 go test -count=1 -run '^TestPublicWebsite$' .
 ```
 
-The default tests use local endpoints, an ephemeral host key and synthetic data. The optional last command reads the live public website using a loopback SSH test server. It needs a current public report. PR CI builds the [separate image](../ssh/Dockerfile) and scans its OCI archive. Production publication happens in the [trusted deployment workflow](../.github/workflows/deploy.yml).
+The default tests use local endpoints, an ephemeral host key and synthetic data. The optional last command reads the live public website using a loopback SSH test server. It needs a current public report. [CI](../.github/workflows/ci.yml) builds and scans the website and [SSH image](../ssh/Dockerfile) in separate jobs. Each worker shares its 24 GiB job volume with BuildKit, so combining both builds can exhaust the volume during a snapshot copy. Keep the website's disk cache scoped to its own job. Production publication happens in the [trusted deployment workflow](../.github/workflows/deploy.yml).
+
+The [website build](../Dockerfile) mounts the Java and frontend sources for one verification step. Maven runs `npm ci` and the frontend build during `generate-resources`. Keep the source stamp, tests, packaged telemetry check and npm audit in that step. Writes under the source mounts disappear when it finishes. The JAR remains in `/app/target`, and the JDK stage reads that exact JAR to link the runtime without copying the Maven and Node workspace.
 
 ## Publication and receipts
 

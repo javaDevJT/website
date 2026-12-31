@@ -739,3 +739,14 @@ also kept the packaged fixture identity while returning the actual `UP`
 Actuator status. The synthetic value is test input, not evidence of a trusted
 build or release. Changes remain local and uncommitted; the AMD64 image gate,
 publication, and deployment stay with the release owner.
+
+## Packaged smoke with multiple export batches
+
+The loopback collector can receive startup logs and traces before the smoke
+test emits its privacy fixtures. Counting requests or checking just the first
+batch for each signal can miss the fixtures. The [packaged smoke test](../src/test/java/com/jtdev/website/observability/PackagedRuntimeTelemetrySmoke.java)
+flushes a startup span and log before sending the fixtures so this ordering
+is exercised on every run. It waits up to ten seconds for the redacted span,
+the redacted log record and a metrics request, then checks every captured
+batch for transport, identity and privacy violations. A later redacted record
+cannot hide a leak in an earlier batch.
